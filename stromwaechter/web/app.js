@@ -320,9 +320,9 @@ const standort = () => {
 
 // Stromzähler: suchen und verbinden
 function watt(w) { return `${w.netz_w >= 0 ? "Aus dem Netz" : "Ins Netz"}: ${z(Math.abs(w.netz_w) / 1000)} kW` + (w.pv_w != null ? `, vom Dach: ${z(w.pv_w / 1000)} kW` : ""); }
-function suchkarte(fertig, zweit) {
+function suchkarte(zweit) {
   const antwort = h("div", { class: "antwort", role: "status" });
-  const verbinde = async f => { setTimeout(auffrischen, 1500); if (await speichere({ zaehler: { art: "fronius", adresse: f.adresse, token: "", pfad_bezug: "", pfad_lieferung: "", pfad_pv: "" } })) fertig(f); };
+  const verbinde = async f => { setTimeout(auffrischen, 1500); if (await speichere({ zaehler: { art: "fronius", adresse: f.adresse, token: "", pfad_bezug: "", pfad_lieferung: "", pfad_pv: "" } })) { toast("Verbunden. " + watt(f), true); zeichne(); } };
   const knopf = h("button", { type: "button", class: "breit" + (zweit ? " zweit" : ""), onclick: async () => {
     knopf.disabled = true;
     antwort.replaceChildren(h("span", { class: "warte" }, "Suche läuft, das dauert bis zu 20 Sekunden …"));
@@ -367,8 +367,8 @@ const UNTERSEITEN = {
       h("details", {}, h("summary", { class: "leise" }, "Für Fachleute"), h("p", {}), textfeld("zaehler.pfad_bezug", "Pfad Netzleistung in W", { placeholder: "automatisch" }), textfeld("zaehler.pfad_lieferung", "Pfad Einspeisung in W", { placeholder: "automatisch" }),
         textfeld("zaehler.pfad_pv", "Pfad PV-Leistung in W", { placeholder: "automatisch" }), schalter("zaehler.tls_pruefen", "Zertifikat prüfen")),
       h("p", {}), h("div", { class: "zwei" }, h("button", { type: "button", class: "zweit", onclick: async () => { test.textContent = "Wird abgefragt …"; try { test.textContent = "Funktioniert. " + watt(await sende("/api/zaehlertest", JSON.stringify(lese(hand).zaehler))) + "."; } catch (x) { test.textContent = x.message; } } }, "Testen"), h("button", {}, "Speichern")), test);
-    return [an ? karte(h("b", {}, ZAEHLER.find(a => a[0] === e.art)[1]), stand, suchkarte(() => zeichne(), true))
-      : karte(h("p", {}, "Mit dem Stromzähler zeigt die App, was gerade vom Dach kommt, und warnt vor Stromspitzen."), suchkarte(f => { toast("Verbunden. " + watt(f), true); zeichne(); })),
+    return [an ? karte(h("b", {}, ZAEHLER.find(a => a[0] === e.art)[1]), stand, suchkarte(true))
+      : karte(h("p", {}, "Mit dem Stromzähler zeigt die App, was gerade vom Dach kommt, und warnt vor Stromspitzen."), suchkarte()),
       an && S.handy && karte(schalter("zaehler.hintergrund", "Auch überwachen, wenn die App zu ist", "Für die Warnung vor Stromspitzen. Braucht mehr Akku.")),
       h("details", { class: "mehr" }, h("summary", {}, "Anderes Gerät oder von Hand eintragen"), h("div", { class: "karte" }, hand))];
   }],
@@ -418,7 +418,7 @@ function seiteEinrichten(schritt) {
     1: () => [h("h1", {}, "Wo wohnst du?"), karte(wahl("netzbereich", "Netzgebiet, meist das Bundesland", netzliste())), h("p", { class: "leise" }, "Als Tarif ist aWATTar HOURLY eingestellt. Ändern kannst du alles später."), weiter()],
     2: () => [h("h1", {}, "Deine PV-Anlage"), flaechen(), h("p", {}), karte(feld("einspeise_ct", "Was bekommst du für eingespeisten Strom?", { inputmode: null, einheit: "ct/kWh" })), standort(), weiter()],
     3: () => [h("h1", {}, "Stromzähler verbinden"), e.zaehler.art !== "aus" ? [karte(h("b", {}, "Verbunden"), h("p", { "data-live": "" })), weiter()]
-      : [karte(h("p", {}, "Mit deinem Fronius sieht die App, was gerade vom Dach kommt, und warnt vor Stromspitzen. Das Handy muss dafür im WLAN zu Hause sein."), suchkarte(f => { toast("Verbunden. " + watt(f), true); zeichne(); })), weiter("Später verbinden", true)]],
+      : [karte(h("p", {}, "Mit deinem Fronius sieht die App, was gerade vom Dach kommt, und warnt vor Stromspitzen. Das Handy muss dafür im WLAN zu Hause sein."), suchkarte()), weiter("Später verbinden", true)]],
     4: () => [h("h1", {}, "Meldungen"), karte(h("p", {}, "Die App meldet sich, wenn Strom günstig ist. Probier es aus:"), h("button", { type: "button", class: "zweit breit", onclick: async () => { try { await sende("/api/testmeldung", "{}"); toast("Testmeldung verschickt"); } catch (x) { toast(x.message, true); } } }, "Testmeldung schicken")),
       S.handy && karte(h("p", {}, "Damit nichts zu spät kommt: Stell bei „Akku“ die Option „Nicht eingeschränkt“ ein."), h("a", { class: "text", href: "/handy/einstellungen" }, "Android-Einstellungen öffnen")), weiter("Fertig")],
   }[n];

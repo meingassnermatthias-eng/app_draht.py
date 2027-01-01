@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
 import android.net.LinkAddress;
 import android.net.LinkProperties;
@@ -66,14 +67,30 @@ public final class Bruecke {
     }
 
     public void wacht(boolean an) {
+        merker(c).edit().putBoolean(WACHT, an).apply();
         Kern.spaeter(() -> {
-            Intent i = new Intent(c, Zaehlerwacht.class);
-            try {
-                if (an) c.startForegroundService(i);
-                else c.stopService(i);
-            } catch (RuntimeException ex) {  // Start aus dem Hintergrund verboten: beim nächsten Öffnen
-                Log.w("Stromwaechter", "Zählerüberwachung nicht gestartet", ex);
-            }
+            if (an) starteWacht(c);
+            else c.stopService(new Intent(c, Zaehlerwacht.class));
         });
+    }
+
+    /**
+     * Android erlaubt den Start nur wenige Sekunden nach Neustart oder Wecker. Bis Python
+     * läuft, kann es zu spät sein, darum merkt sich Java den Wunsch selbst.
+     */
+    static void wachtWennGewuenscht(Context c) {
+        if (merker(c).getBoolean(WACHT, false)) starteWacht(c);
+    }
+
+    private static SharedPreferences merker(Context c) {
+        return c.getSharedPreferences("java", Context.MODE_PRIVATE);
+    }
+
+    private static void starteWacht(Context c) {
+        try {
+            c.startForegroundService(new Intent(c, Zaehlerwacht.class));
+        } catch (RuntimeException ex) {  // gerade verboten: der nächste Wecker versucht es wieder
+            Log.w("Stromwaechter", "Zählerüberwachung nicht gestartet: " + ex.getMessage());
+        }
     }
 }

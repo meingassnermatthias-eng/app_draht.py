@@ -28,17 +28,27 @@ public final class Wecker extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
         stelle(c);
+        Bruecke.wachtWennGewuenscht(c);
         PendingResult ergebnis = goAsync();
         PowerManager.WakeLock wach = c.getSystemService(PowerManager.class)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "stromwaechter:wecker");
         wach.acquire(50_000);
-        new Thread(() -> {
+        Thread arbeit = new Thread(() -> {
             try {
                 Kern.hintergrund(c);
             } catch (RuntimeException ex) {
                 Log.e("Stromwaechter", "Hintergrundlauf fehlgeschlagen", ex);
             } finally {
                 if (wach.isHeld()) wach.release();
+            }
+        });
+        arbeit.start();
+        new Thread(() -> {
+            try {
+                arbeit.join(40_000);  // Nach 60 s beendet Android die App. Bei schlechtem Netz lieber weiterlaufen lassen.
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            } finally {
                 ergebnis.finish();
             }
         }).start();
