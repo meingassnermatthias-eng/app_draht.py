@@ -13,12 +13,12 @@ GEHEIM = "••••••"
 
 VORGABE = {
     "eingerichtet": False,
-    # Stromvertrag (netto)
+    # Stromvertrag (netto), Vorgabe: aWATTar HOURLY
     "tarifart": "spot",            # spot | fix
     "fixpreis_ct": 12.0,
     "aufschlag_ct": 1.5,
     "aufschlag_prozent": 0.0,
-    "preisraster": 15,             # 15 oder 60 Minuten, je nach Stromvertrag
+    "preisraster": 60,             # 15 oder 60 Minuten, je nach Stromvertrag
     "einspeise_ct": 5.0,
     # Netz und Abgaben (netto). None = Wert des Netzbereichs verwenden
     "netzbereich": "",

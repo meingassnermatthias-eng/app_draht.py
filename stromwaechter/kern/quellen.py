@@ -42,16 +42,22 @@ def preise_awattar(roh):
     return out
 
 
-def hole_preise(von, bis):
-    """Liefert (preise, quelle). Fällt auf aWATTar zurück, wenn energy-charts ausfällt."""
+def hole_preise(von, bis, raster=60):
+    """Liefert (preise, quelle). Bei Stundentarifen zuerst aWATTar, sonst energy-charts.
+
+    Fällt eine Quelle aus, wird die andere verwendet; beide zeigen die EPEX-Auktion für AT.
+    """
     fehler = []
     tag_von, tag_bis = (lokal(t).strftime("%Y-%m-%d") for t in (von, bis - 1))
-    for name, url, leser in (
+    quellen = [
         ("energy-charts.info", "https://api.energy-charts.info/price?"
          + urlencode({"bzn": "AT", "start": tag_von, "end": tag_bis}), preise_energy_charts),
         ("aWATTar", "https://api.awattar.at/v1/marketdata?"
          + urlencode({"start": von * 1000, "end": bis * 1000}), preise_awattar),
-    ):
+    ]
+    if raster == 60:
+        quellen.reverse()
+    for name, url, leser in quellen:
         try:
             p = leser(hole_json(url))
             if p:

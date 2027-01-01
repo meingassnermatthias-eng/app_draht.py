@@ -276,7 +276,7 @@ function baueForm() {
     gruppe("Stromvertrag (Werte netto)", !e.eingerichtet,
       h("div", { class: "felder" },
       wahl("tarifart", "Tarif", e.tarifart, [["spot", "Spotpreis (stündlich oder viertelstündlich)"], ["fix", "Fixpreis"]]),
-      wahl("preisraster", "Abrechnung", e.preisraster, [["15", "Viertelstundenpreise"], ["60", "Stundenpreise"]]),
+      wahl("preisraster", "Abrechnung", e.preisraster, [["60", "Stundenpreise (aWATTar HOURLY)"], ["15", "Viertelstundenpreise"]]),
       feld("aufschlag_ct", "Aufschlag (Spot)", e.aufschlag_ct, { einheit: "ct/kWh" }), feld("aufschlag_prozent", "Aufschlag (Spot)", e.aufschlag_prozent, { einheit: "%" }),
       feld("fixpreis_ct", "Energiepreis (Fixpreis)", e.fixpreis_ct, { einheit: "ct/kWh" }), feld("einspeise_ct", "Einspeisetarif", e.einspeise_ct, { inputmode: null, einheit: "ct/kWh" }))),
     gruppe("Netz und Abgaben (Werte netto)", !e.eingerichtet,

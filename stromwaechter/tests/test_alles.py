@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 import urllib.request
 from datetime import datetime
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from app import macht_handler
 from kern import einstellungen, planer, quellen, zaehler
@@ -201,6 +201,63 @@ class ZaehlerTest(unittest.TestCase):
             zaehler.lies_csv(text)
 
 
+class NetzwerkTest(unittest.TestCase):
+    """Zähler und Meldungen gegen einen nachgebauten Server im selben Rechner."""
+
+    def setUp(self):
+        self.anfragen = anfragen = []
+        antworten = {
+            "/solar_api/v1/GetPowerFlowRealtimeData.fcgi": {"Body": {"Data": {"Site": {"P_Grid": -2500.5, "P_PV": None}}}},
+            "/rpc/EM.GetStatus?id=0": {"id": 0, "total_act_power": 1234.0},
+            "/api/data/measurement.json": {"1-0:1.7.0": {"value": 0, "time": 1}, "1-0:2.7.0": {"value": 800, "time": 1}},
+            "/api/states/sensor.netz": {"state": "432.1"},
+        }
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self, koerper=b""):
+                anfragen.append((self.path, self.headers.get("Authorization"), koerper))
+                daten = json.dumps(antworten.get(self.path, {})).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(daten)))
+                self.end_headers()
+                self.wfile.write(daten)
+
+            def do_POST(self):
+                self.do_GET(self.rfile.read(int(self.headers["Content-Length"])))
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.basis = f"http://127.0.0.1:{server.server_port}"
+
+    def lies(self, art, adresse="", token=""):
+        return zaehler.lies_live(einst(zaehler={"art": art, "adresse": self.basis + adresse, "token": token})["zaehler"])
+
+    def test_alle_vorlagen(self):
+        self.assertEqual(self.lies("fronius"), {"netz_w": -2500.5, "pv_w": 0.0})
+        self.assertEqual(self.lies("shelly"), {"netz_w": 1234.0, "pv_w": None})
+        self.assertEqual(self.lies("adapter", token="abc"), {"netz_w": -800.0, "pv_w": None})
+        self.assertEqual(self.anfragen[-1][1], "abc")
+        self.assertEqual(self.lies("homeassistant", "/api/states/sensor.netz", "abc")["netz_w"], 432.1)
+        self.assertEqual(self.anfragen[-1][1], "Bearer abc")
+
+    def test_ntfy_format(self):
+        with tempfile.TemporaryDirectory() as ordner:
+            d = Dienst(einstellungen.Ablage(ordner), Speicher(":memory:"))
+            d.uebernehme(einstellungen.pruefe({"eingerichtet": True, "melden": {"server": self.basis, "thema": "probe"}}, d.e))
+            self.assertTrue(d.melde("x", "Günstig", "Text", 4, "warning"))
+            self.assertFalse(d.melde("x", "Günstig", "Text"))
+        self.assertEqual(len(self.anfragen), 1)
+        pfad, _, koerper = self.anfragen[0]
+        self.assertEqual(pfad, "/")
+        self.assertEqual(json.loads(koerper), {"topic": "probe", "title": "Günstig", "message": "Text",
+                                               "priority": 4, "tags": ["warning"]})
+
+
 class QuellenTest(unittest.TestCase):
     def test_energy_charts_viertelstunden_und_stunden(self):
         self.assertEqual(quellen.preise_energy_charts({"unix_seconds": [0, 900], "price": [100, None]}), {0: 10.0})
@@ -209,6 +266,29 @@ class QuellenTest(unittest.TestCase):
     def test_awattar(self):
         roh = {"data": [{"start_timestamp": 0, "end_timestamp": 3600000, "marketprice": 85.5, "unit": "Eur/MWh"}]}
         self.assertEqual(quellen.preise_awattar(roh), {0: 8.55, 900: 8.55, 1800: 8.55, 2700: 8.55})
+
+    def test_reihenfolge_und_ausfall_der_preisquellen(self):
+        original = quellen.hole_json
+        self.addCleanup(lambda: setattr(quellen, "hole_json", original))
+        a = tagesanfang(ts("2027-02-01 12:00"))
+        gefragt, kaputt = [], set()
+
+        def falsch(url):
+            name = "aw" if "awattar" in url else "ec"
+            gefragt.append(name)
+            if name in kaputt:
+                raise OSError("aus")
+            return ({"data": [{"start_timestamp": a * 1000, "end_timestamp": (a + 3600) * 1000, "marketprice": 50}]}
+                    if name == "aw" else {"unix_seconds": [a, a + 900], "price": [50, 60]})
+        quellen.hole_json = falsch
+        self.assertEqual(quellen.hole_preise(a, a + 86400, 60)[1], "aWATTar")
+        self.assertEqual(quellen.hole_preise(a, a + 86400, 15)[1], "energy-charts.info")
+        self.assertEqual(gefragt, ["aw", "ec"])
+        kaputt.add("aw")
+        self.assertEqual(quellen.hole_preise(a, a + 86400, 60)[1], "energy-charts.info")
+        kaputt.add("ec")
+        with self.assertRaisesRegex(RuntimeError, "aWATTar: aus; energy-charts.info: aus"):
+            quellen.hole_preise(a, a + 86400, 60)
 
     def test_pv_zeitstempel_ist_intervallende(self):
         roh = {"minutely_15": {"time": [900], "global_tilted_irradiance": [1000], "temperature_2m": [-5]}}

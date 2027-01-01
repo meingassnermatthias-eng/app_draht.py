@@ -46,6 +46,9 @@ class Dienst:
             if e["zaehler"] != self.e["zaehler"]:
                 self.viertel, self.live = zaehler.Viertelstunde(), None
                 self.fehler.pop("zaehler", None)
+            if e["preisraster"] != self.e["preisraster"]:
+                self.sp.preise_loeschen()
+                self._naechster_preisversuch = 0
             pv_neu = any(e[k] != self.e[k] for k in ("pv_flaechen", "breite", "laenge", "pv_wr_kw",
                                                      "pv_wirkungsgrad"))
             self.ablage.speichern(e)
@@ -67,7 +70,7 @@ class Dienst:
                 # Ab 13 Uhr alle 10 Minuten nachsehen, bis die Preise für morgen da sind.
                 self._naechster_preisversuch = jetzt + 600
                 try:
-                    preise, self.preisquelle = quellen.hole_preise(heute, uebermorgen)
+                    preise, self.preisquelle = quellen.hole_preise(heute, uebermorgen, self.e["preisraster"])
                     self.sp.preise_speichern(preise)
                     self.fehler.pop("preise", None)
                     self._plan = (0, None)
@@ -83,7 +86,7 @@ class Dienst:
                 self.fehler.pop("wetter", None)
                 self._plan = (0, None)
             except Exception as ex:
-                self.fehler["wetter"] = f"Wetterprognose nicht erreichbar ({ex})"
+                self.fehler["wetter"] = f"Sonnenprognose nicht erreichbar ({ex}). Die Pläne rechnen ohne neue Sonnendaten."
                 log.warning(self.fehler["wetter"])
 
     def frage_zaehler(self):

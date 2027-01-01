@@ -68,6 +68,10 @@ class Speicher:
         with self.schloss, self.db:
             self.db.executemany("INSERT OR REPLACE INTO preis VALUES(?,?)", preise.items())
 
+    def preise_loeschen(self):
+        with self.schloss, self.db:
+            self.db.execute("DELETE FROM preis")
+
     def preise(self, von, bis):
         return dict(self._frage("SELECT start, ct FROM preis WHERE start>=? AND start<?", von, bis))
 

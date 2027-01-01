@@ -49,7 +49,7 @@ Danach `sudo systemctl enable --now stromwaechter`.
 
 ## Einrichten
 
-1. **Stromvertrag**: Spotpreis oder Fixpreis. Bei Fixpreis ändert der Börsenpreis deine Rechnung nicht, dann zählen nur Sonne und verbilligte Netzzeiten.
+1. **Stromvertrag**: Voreingestellt ist aWATTar HOURLY (Stundenpreise, 1,5 ct/kWh netto Aufschlag). Bitte mit dem eigenen Vertrag vergleichen. Bei Fixpreis ändert der Börsenpreis deine Rechnung nicht, dann zählen nur Sonne und verbilligte Netzzeiten.
 2. **Netzbereich** wählen. Für einige Bereiche fehlt der Arbeitspreis (siehe unten), dann bitte von der Netzrechnung eintragen.
 3. **PV**: Standort, Dachneigung und Ausrichtung. Vorgabe sind 19,4 kWp, 30 Grad, Süden. Mehrere Dachflächen sind möglich.
 4. **Meldungen**: ntfy am Handy installieren und das angezeigte Thema abonnieren.
@@ -90,7 +90,7 @@ Die Zahlen stammen aus Berichten über die Verordnung BGBl. II 381/2026 (SNE-T-V
 
 ## Was ins Internet geht
 
-- Börsenpreise: energy-charts.info, ersatzweise aWATTar. Gesendet wird nur das Datum.
+- Börsenpreise: aWATTar, ersatzweise energy-charts.info (bei Viertelstundentarifen umgekehrt). Gesendet wird nur das Datum.
 - Sonnenprognose: Open-Meteo. Gesendet werden Dachdaten und der auf etwa 1 km gerundete Standort.
 - Meldungen: ntfy.sh oder dein eigener ntfy-Server. Wer das Thema kennt, kann mitlesen.
 
