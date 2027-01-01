@@ -6,7 +6,14 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.util.Log;
+
+import java.net.Inet4Address;
 
 /** Wird von Python aufgerufen: Meldungen anzeigen, Zählerüberwachung ein- und ausschalten. */
 public final class Bruecke {
@@ -39,6 +46,23 @@ public final class Bruecke {
             throw new IllegalStateException("Benachrichtigungen sind in den Android-Einstellungen abgeschaltet");
         }
         nm.notify(titel.hashCode(), bau(c, wichtig >= 4 ? SPITZE : HINWEIS, titel, text).setAutoCancel(true).build());
+    }
+
+    /** IPv4-Adresse im WLAN oder leer. Über das Mobilfunknetz darf nie gesucht werden. */
+    public String wlan() {
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities k = cm.getNetworkCapabilities(n);
+            LinkProperties l = cm.getLinkProperties(n);
+            if (k == null || l == null || k.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    || !(k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || k.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                continue;
+            }
+            for (LinkAddress a : l.getLinkAddresses()) {
+                if (a.getAddress() instanceof Inet4Address) return a.getAddress().getHostAddress();
+            }
+        }
+        return "";
     }
 
     public void wacht(boolean an) {

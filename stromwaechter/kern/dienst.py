@@ -1,4 +1,5 @@
 """Verbindet alles: Daten holen, planen, Zähler abfragen, Meldungen verschicken."""
+import bisect
 import copy
 import json
 import logging
@@ -7,7 +8,7 @@ import threading
 import time
 import urllib.request
 
-from . import planer, quellen, zaehler
+from . import planer, quellen, suche, zaehler
 from .einstellungen import fuer_browser
 from .tarif import NETZBEREICHE, Tarif, snap_aktiv, winap_aktiv
 from .zeit import (DT, VIERTEL, im_fenster, lokal, minuten, monat, naechste_uhrzeit, tag, tagesanfang,
@@ -37,6 +38,7 @@ class Dienst:
         self.live, self.fehler, self.preisquelle = None, {}, None
         self.nativ = nativ  # Meldungen gehen direkt an Android statt über ntfy
         self.nach_aenderung = lambda e: None
+        self.eigene_adresse = suche.eigene_adresse  # Am Handy weiß Android besser, was das WLAN ist
         self.schloss, self.meldeschloss = threading.RLock(), threading.Lock()
         self._plan = (0, None)
         self._naechster_preisversuch = self._naechster_wetterversuch = 0
@@ -155,6 +157,8 @@ class Dienst:
         start = viertel_start(jetzt)
         heute, morgen, uebermorgen = (tagesanfang(jetzt, i) for i in (0, 1, 2))
         alle = self.slots(heute, uebermorgen, tarif)
+        tage = {n: sorted(s.netz_ct for s in alle if a <= s.start < b)
+                for n, a, b in ((0, heute, morgen), (1, morgen, uebermorgen))}
         spitzen = self.sp.monatsspitzen()
         spitze = planer.Spitze(tarif, {m: s["kw"] for m, s in spitzen.items()}, e["grundspitze_kw"])
         bekannt_bis = max((s.start + VIERTEL for s in alle if not s.geschaetzt), default=None)
@@ -163,6 +167,7 @@ class Dienst:
         # Die Geräte laufen meist nicht gleichzeitig, daher wird die bestplatzierte
         # Belegung des laufenden Plans für die weiteren Geräte mitgerechnet.
         zukunft = [s for s in copy.deepcopy(alle) if s.start >= start]
+        self._messung_einrechnen(zukunft, jetzt, prognose_da=any(s.pv_kw > 0 for s in alle if s.start < morgen))
         geraete = []
         for g in e["geraete"]:
             profil = planer.geraete_profil(g["kwh"], g["dauer_min"], g["heizt"])
@@ -189,17 +194,32 @@ class Dienst:
             geraete.append(zeile)
 
         auto = self._plane_auto(jetzt, zukunft, spitze) if e["auto"]["aktiv"] else None
-        netz = [s.netz_ct for s in alle if heute <= s.start < morgen]
         aktuell = next((s for s in alle if s.start == start), None)
         return {
             "slots": [{"start": s.start, "netz_ct": round(s.netz_ct, 2), "pv_kw": round(s.pv_kw, 2),
                        "last_kw": round(s.last_kw, 2), "geschaetzt": s.geschaetzt,
+                       "stufe": self._stufe(s.netz_ct, s.ueberschuss_kw, tage[s.start >= morgen]),
+                       "billig": self._stufe(s.netz_ct, 0, tage[s.start >= morgen]) == "guenstig",
                        "netz_rabatt": e["viertelstunden_optin"] and (snap_aktiv(s.start) or winap_aktiv(s.start))}
                       for s in alle],
             "bekannt_bis": bekannt_bis, "geraete": geraete, "auto": auto,
-            "jetzt_daten": (aktuell, netz), "spitzen": self._spitzen(spitzen, tarif, jetzt),
+            "jetzt_daten": (aktuell, tage[0]), "spitzen": self._spitzen(spitzen, tarif, jetzt),
             "tarif": self._tarif_info(tarif, jetzt),
         }
+
+    def _messung_einrechnen(self, zukunft, jetzt, prognose_da):
+        """Gleicht die PV-Prognose der nächsten Stunden an das an, was gerade vom Dach kommt."""
+        live = self.live
+        if not zukunft or not live or live["pv_w"] is None or jetzt - live["ts"] >= 120:
+            return
+        ist, soll = max(0.0, live["pv_w"] / 1000), zukunft[0].pv_kw
+        if prognose_da:  # Verhältnis, damit nach Sonnenuntergang nichts dazukommt
+            faktor = min(3.0, ist / soll) if soll > 0.3 else 1.0
+            for i, s in enumerate(zukunft[:12]):
+                s.pv_kw *= 1 + (faktor - 1) * (1 - i / 12)
+        else:  # ohne Prognose nur vorsichtig für die nächste Stunde
+            for i, s in enumerate(zukunft[:4]):
+                s.pv_kw = ist * (1 - i / 4)
 
     def _jetzt(self, slot, netz_heute, live=None):
         """Ampel für jetzt. Ein echter Messwert zählt mehr als die Wetterprognose."""
@@ -207,20 +227,25 @@ class Dienst:
             return None
         ueberschuss = max(0.0, -live["netz_w"] / 1000) if live else slot.ueberschuss_kw
         sortiert = sorted(netz_heute)
-        unter = sum(p < slot.netz_ct - 0.05 for p in sortiert) / len(sortiert)
-        spanne = sortiert[-1] - sortiert[0]
-        lage = (slot.netz_ct - sortiert[0]) / spanne if spanne else 0  # 0 = Tagestief, 1 = Tageshoch
-        if ueberschuss >= 1.0:
-            stufe = "sonne"
-        elif spanne < 2:
-            stufe = "gleich"
-        else:
-            # Der Rang allein reicht nicht: Kosten fast alle Stunden gleich viel, läge auch
-            # der Höchstpreis unter den billigsten 30 %.
-            stufe = ("guenstig" if lage < 0.1 or unter < 0.3 and lage < 0.5 else
-                     "teuer" if lage > 0.9 or unter >= 0.7 and lage > 0.5 else "mittel")
-        return {"netz_ct": slot.netz_ct, "ueberschuss_kw": ueberschuss, "gemessen": bool(live), "stufe": stufe,
+        return {"netz_ct": slot.netz_ct, "ueberschuss_kw": ueberschuss, "gemessen": bool(live),
+                "stufe": self._stufe(slot.netz_ct, ueberschuss, sortiert),
                 "min_ct": sortiert[0], "max_ct": sortiert[-1]}
+
+    @staticmethod
+    def _stufe(ct, ueberschuss, sortiert):
+        """Ordnet einen Preis unter die aufsteigend sortierten Preise desselben Tages ein."""
+        if ueberschuss >= 1.0:
+            return "sonne"
+        spanne = sortiert[-1] - sortiert[0]
+        if spanne < 2:
+            return "gleich"
+        unter = bisect.bisect_left(sortiert, ct - 0.05) / len(sortiert)
+        lage = (ct - sortiert[0]) / spanne  # 0 = Tagestief, 1 = Tageshoch
+        # Der Rang allein reicht nicht: Kosten fast alle Stunden gleich viel, läge auch
+        # der Höchstpreis unter den billigsten 30 %.
+        if lage < 0.1 or unter < 0.3 and lage < 0.5:
+            return "guenstig"
+        return "teuer" if lage > 0.9 or unter >= 0.7 and lage > 0.5 else "mittel"
 
     def _plane_auto(self, jetzt, zukunft, spitze):
         a = self.e["auto"]
@@ -268,7 +293,7 @@ class Dienst:
         oeffentlich = {k: v for k, v in p.items() if k != "jetzt_daten"}
         oeffentlich["jetzt"] = self._jetzt(*p["jetzt_daten"], live)
         return {"jetzt_ts": jetzt, "plan": oeffentlich, "live": live,
-                "fehler": list(self.fehler.values()), "preisquelle": self.preisquelle,
+                "fehler": dict(self.fehler), "preisquelle": self.preisquelle,
                 "einstellungen": fuer_browser(self.e),
                 "netzbereiche": {k: {"name": v["name"], "ap": v.get("ap"), "stand": v["stand"], "lp_ab": v["lp_ab"]}
                                  for k, v in NETZBEREICHE.items()}}

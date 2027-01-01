@@ -17,10 +17,12 @@ Die App schaltet nichts selbst ein. Sie gibt nur Bescheid.
 Die App läuft ganz allein am Handy (ab Android 8), ein eigener Rechner ist nicht nötig.
 
 1. APK-Datei am Handy öffnen und die Installation aus dieser Quelle erlauben. Android warnt dabei, weil die App nicht aus dem Play Store kommt.
-2. Benachrichtigungen erlauben und die Einstellungen ausfüllen. Erst danach kommen Meldungen.
+2. Benachrichtigungen erlauben und die vier Schritte der Einrichtung durchgehen. Erst danach kommen Meldungen.
 3. In den App-Einstellungen von Android den Akku auf „Nicht eingeschränkt“ stellen. Sonst verzögern manche Hersteller die Meldungen.
 
-Die Spitzenwarnung braucht einen Zähler im Heimnetz und den Haken „Zähler dauernd überwachen“. Das Handy muss dafür im WLAN zu Hause sein. Wer lückenlos messen will, nimmt die PC-Version.
+Die Spitzenwarnung braucht einen Zähler im Heimnetz und den Schalter „Auch überwachen, wenn die App zu ist“ (Einstellungen → Stromzähler). Das Handy muss dafür im WLAN zu Hause sein. Wer lückenlos messen will, nimmt die PC-Version.
+
+Einen Fronius findet die App selbst: Einstellungen → Stromzähler → „Fronius im WLAN suchen“. Sie fragt dabei jedes Gerät im eigenen WLAN einmal, im Mobilfunknetz sucht sie nie.
 
 Selbst bauen (Android SDK 35 und Python 3.11 nötig):
 
@@ -79,7 +81,7 @@ Danach `sudo systemctl enable --now stromwaechter`.
 | Weg | Was du brauchst | Kann |
 |---|---|---|
 | CSV-Datei | Viertelstundenwerte im Portal des Netzbetreibers aktivieren (Opt-in) und exportieren | bisherige Spitzen auswerten |
-| Fronius | Wechselrichter mit Fronius Smart Meter, Solar API eingeschaltet | live, mit PV-Leistung |
+| Fronius | Wechselrichter oder Datenlogger mit Fronius Smart Meter. Beim GEN24 muss die Solar API eingeschaltet sein | live, mit PV-Leistung |
 | Shelly Pro 3EM | am Hausanschluss eingebaut (Elektriker) | live |
 | Smart-Meter-Adapter | Kundenschnittstelle beim Netzbetreiber freischalten, Schlüssel im Adapter eintragen, Token erzeugen | live, direkt vom Zähler |
 | Home Assistant | Adresse `http://…:8123/api/states/sensor.name`, langlebiger Token | live |

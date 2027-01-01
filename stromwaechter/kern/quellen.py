@@ -11,14 +11,15 @@ from .zeit import VIERTEL, lokal
 AGENT = "stromwaechter/1.0"
 
 
-def hole_json(url, kopf=None, tls_pruefen=True, timeout=20):
+def hole_json(url, kopf=None, tls_pruefen=True, timeout=20, direkt=False):
+    """direkt: ohne Proxy, für Geräte im Heimnetz."""
     anfrage = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", **(kopf or {})})
-    ctx = None
+    ctx = ssl.create_default_context()
     if not tls_pruefen:  # nur für Geräte im Heimnetz mit selbst ausgestelltem Zertifikat
-        ctx = ssl.create_default_context()
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
-    with urllib.request.urlopen(anfrage, timeout=timeout, context=ctx) as r:
+    wege = [urllib.request.HTTPSHandler(context=ctx)] + ([urllib.request.ProxyHandler({})] if direkt else [])
+    with urllib.request.build_opener(*wege).open(anfrage, timeout=timeout) as r:
         return json.loads(r.read(5_000_000))
 
 

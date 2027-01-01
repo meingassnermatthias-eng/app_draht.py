@@ -177,7 +177,10 @@ def pruefe(neu, alt=None):
     z = e["zaehler"]
     _wahl("Zähler", z["art"], ("aus", "fronius", "shelly", "adapter", "homeassistant", "frei"))
     if z["art"] != "aus":
-        z["adresse"] = _url("Zähler-Adresse", str(z["adresse"]).strip())
+        adresse = str(z["adresse"]).strip()
+        if not adresse:
+            raise Ungueltig("Bitte die Adresse des Geräts eintragen.")
+        z["adresse"] = _url("Zähler-Adresse", adresse if "://" in adresse else "http://" + adresse)
     for k in ("tls_pruefen", "hintergrund"):
         z[k] = bool(z[k])
     z["intervall_s"] = int(_zahl("Abfrage-Intervall", z["intervall_s"], 5, 60))

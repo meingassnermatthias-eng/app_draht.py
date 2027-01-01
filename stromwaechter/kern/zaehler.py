@@ -22,11 +22,12 @@ VORLAGEN = {
 def wert(daten, pfad):
     for teil in pfad.split("/"):
         daten = daten[int(teil)] if isinstance(daten, list) else daten[teil]
-    return float(daten) if daten is not None else 0.0
+    return float(daten) if daten is not None else None
 
 
 def lies_live(z):
     """-> {"netz_w": + Bezug / − Einspeisung, "pv_w": W oder None}"""
+    z = {"token": "", "kopfzeile": "", "tls_pruefen": True, "pfad_bezug": "", "pfad_lieferung": "", "pfad_pv": "", **z}
     v = VORLAGEN[z["art"]]
     kopf = {}
     if z["token"]:
@@ -36,13 +37,16 @@ def lies_live(z):
     url = z["adresse"]
     if v["anhang"] and not url.endswith(v["anhang"]):
         url += v["anhang"]
-    roh = hole_json(url, kopf, z["tls_pruefen"], timeout=8)
+    roh = hole_json(url, kopf, z["tls_pruefen"], timeout=8, direkt=True)
     netz = wert(roh, z["pfad_bezug"] or v.get("bezug", ""))
+    if netz is None:  # Fronius meldet null, wenn er den Smart Meter nicht erreicht
+        raise ValueError("Das Gerät antwortet, liefert aber keinen Wert vom Smart Meter")
     lieferung = z["pfad_lieferung"] or v.get("lieferung")
     if lieferung:
-        netz -= wert(roh, lieferung)
+        netz -= wert(roh, lieferung) or 0.0
     pv = z["pfad_pv"] or v.get("pv")
-    return {"netz_w": netz, "pv_w": wert(roh, pv) if pv else None}
+    # Nachts meldet Fronius für die PV-Leistung null.
+    return {"netz_w": netz, "pv_w": (wert(roh, pv) or 0.0) if pv else None}
 
 
 class Viertelstunde:

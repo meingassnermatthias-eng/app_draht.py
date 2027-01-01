@@ -1,6 +1,7 @@
 """Einstieg für die Android-App. Java ruft starte() und hintergrund() auf.
 
-Die Brücke ist ein Java-Objekt mit melde(titel, text, wichtig) und wacht(an).
+Die Brücke ist ein Java-Objekt mit melde(titel, text, wichtig), wacht(an)
+und wlan(), der eigenen Adresse im WLAN.
 """
 import secrets
 import threading
@@ -34,6 +35,7 @@ def starte(ordner, bruecke):
         server.daemon_threads = True
         threading.Thread(target=server.serve_forever, daemon=True).start()
         dienst.nach_aenderung = wacht
+        dienst.eigene_adresse = lambda: str(bruecke.wlan() or "")
         wacht(dienst.e)
         dienst.starte()
         _dienst, _server = dienst, server

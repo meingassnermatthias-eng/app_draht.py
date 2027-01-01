@@ -3,11 +3,12 @@ import hmac
 import json
 import logging
 import pkgutil
+import threading
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
-from . import einstellungen, quellen, zaehler
+from . import einstellungen, quellen, suche, zaehler
 
 DATEIEN = {"/": ("index.html", "text/html; charset=utf-8"),
            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -89,6 +90,8 @@ def macht_handler(dienst, ist_demo=False, ist_handy=False, schluessel=None):
                 if not isinstance(neu, dict):
                     raise ValueError("Falsches Format")
                 dienst.uebernehme(einstellungen.pruefe(neu, dienst.e))
+                if "zaehler" in neu:  # nicht erst bei der nächsten Runde
+                    threading.Thread(target=dienst.frage_zaehler, daemon=True).start()
                 return {"ok": True}
             if self.path == "/api/import":
                 try:
@@ -107,6 +110,8 @@ def macht_handler(dienst, ist_demo=False, ist_handy=False, schluessel=None):
                     return {"ok": True, **zaehler.lies_live(e["zaehler"])}
                 except Exception as ex:
                     raise ValueError(f"Keine Werte erhalten ({quellen.grund(ex)})") from ex
+            if self.path == "/api/zaehlersuche":
+                return {"funde": suche.suche(dienst.eigene_adresse())}
             if self.path == "/api/testmeldung":
                 if not ist_handy and not dienst.e["melden"]["thema"]:
                     raise ValueError("Bitte zuerst ein Thema eintragen und speichern.")

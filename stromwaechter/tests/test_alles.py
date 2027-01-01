@@ -10,7 +10,7 @@ import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from kern import einstellungen, handy, planer, quellen, zaehler
+from kern import einstellungen, handy, planer, quellen, suche, zaehler
 from kern.dienst import Dienst
 from kern.planer import Slot
 from kern.server import macht_handler
@@ -271,6 +271,9 @@ class HandyTest(unittest.TestCase):
 
             def wacht(self, an):
                 wacht.append(an)
+
+            def wlan(self):
+                return ""
         original = quellen.hole_preise, quellen.hole_pv
         self.addCleanup(lambda: (setattr(quellen, "hole_preise", original[0]), setattr(quellen, "hole_pv", original[1])))
         quellen.hole_preise = lambda von, bis, raster: ({t: 5.0 for t in range(von, bis, VIERTEL)}, "Test")
@@ -371,6 +374,55 @@ class EinstellungenTest(unittest.TestCase):
         self.assertEqual(einstellungen.pruefe(im_browser, alt)["zaehler"]["token"], "geheim")
 
 
+class SucheTest(unittest.TestCase):
+    """Nachgebaute Geräte auf 127.0.0.x, die App selbst sitzt auf 127.0.0.1."""
+
+    def geraet(self, ip, port, seiten):
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                b = seiten.get(self.path)
+                self.send_response(200 if b is not None else 404)
+                self.end_headers()
+                self.wfile.write(json.dumps(b).encode() if b is not None else b"<html>")
+
+            def log_message(self, *a):
+                pass
+        s = ThreadingHTTPServer((ip, port), H)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        return s.server_port
+
+    def fronius(self, **site):
+        return {"/solar_api/GetAPIVersion.cgi": {"APIVersion": 1, "BaseURL": "/solar_api/v1/"},
+                "/solar_api/v1/GetPowerFlowRealtimeData.fcgi": {"Body": {"Data": {"Site": site}}}}
+
+    def test_findet_fronius_und_nur_den(self):
+        port = self.geraet("127.0.0.20", 0, {})                                  # irgendein Router
+        self.geraet("127.0.0.30", port, self.fronius(P_Grid=None, P_PV=None))    # ohne Smart Meter
+        self.geraet("127.0.0.77", port, self.fronius(P_Grid=-3100.5, P_PV=4200))
+        funde = suche.suche("127.0.0.1", port)
+        self.assertEqual([f["adresse"] for f in funde], [f"http://127.0.0.77:{port}", f"http://127.0.0.30:{port}"])
+        self.assertEqual((funde[0]["netz_w"], funde[0]["pv_w"], funde[0]["fehler"]), (-3100.5, 4200.0, None))
+        self.assertIn("Smart Meter", funde[1]["fehler"])
+
+    def test_nachts_ohne_pv_wert(self):
+        port = self.geraet("127.0.0.77", 0, self.fronius(P_Grid=420, P_PV=None))
+        self.assertEqual(zaehler.lies_live({"art": "fronius", "adresse": f"http://127.0.0.77:{port}"}),
+                         {"netz_w": 420.0, "pv_w": 0.0})
+
+    def test_ohne_wlan_keine_suche(self):
+        for adresse in ("", "84.115.3.4"):
+            with self.assertRaisesRegex(ValueError, "WLAN"):
+                suche.suche(adresse)
+
+    def test_adresse_ohne_http(self):
+        e = einstellungen.pruefe({"zaehler": {"art": "fronius", "adresse": " 192.168.0.5 "}})
+        self.assertEqual(e["zaehler"]["adresse"], "http://192.168.0.5")
+        with self.assertRaisesRegex(ValueError, "Adresse"):
+            einstellungen.pruefe({"zaehler": {"art": "fronius", "adresse": ""}})
+
+
 class AmpelTest(unittest.TestCase):
     def stufe(self, jetzt, tagespreise):
         d = Dienst.__new__(Dienst)
@@ -426,6 +478,19 @@ class DienstTest(unittest.TestCase):
                 p |= {a + i * VIERTEL: (4 if tal[0] * 4 <= i < tal[1] * 4 else 20) for i in range(96)}
         self.d.sp.preise_speichern(p)
         self.d._plan = (0, None)
+
+    def test_messung_geht_in_den_plan_ein(self):
+        """Scheint die Sonne stärker als erwartet, heißt die beste Zeit „jetzt“."""
+        self.d._plan = (0, None)
+        vorher = self.d.plan()["geraete"][0]["tage"][0]["start"]
+        self.assertGreater(vorher, self.t)
+        self.d.live = {"ts": self.t, "netz_w": -6000, "pv_w": 7000}
+        self.d._plan = (0, None)
+        nachher = self.d.plan()["geraete"][0]["tage"][0]["start"]
+        self.assertLessEqual(nachher, self.t)
+        self.d.live["ts"] -= 600  # veraltete Messung zählt nicht
+        self.d._plan = (0, None)
+        self.assertEqual(self.d.plan()["geraete"][0]["tage"][0]["start"], vorher)
 
     def test_geraetemeldung_genau_einmal_zur_besten_zeit(self):
         self.d.pruefe_meldungen()

@@ -172,6 +172,18 @@ public final class Hauptfenster extends Activity {
         super.onPause();
     }
 
+    /** Die Oberfläche weiß selbst, wohin „Zurück“ führt. Auf der ersten Seite geht es hinaus. */
+    @Override
+    public void onBackPressed() {
+        if (web == null) {
+            super.onBackPressed();
+            return;
+        }
+        web.evaluateJavascript("window.zurueck ? zurueck() : false", r -> {
+            if (!"true".equals(r)) super.onBackPressed();
+        });
+    }
+
     @Override
     protected void onDestroy() {
         if (web != null) web.destroy();

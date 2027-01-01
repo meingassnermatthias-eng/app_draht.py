@@ -2,69 +2,17 @@
 <html lang="de-AT">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stromwächter</title>
 <link rel="icon" href="/symbol.svg">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/stil.css">
 </head>
 <body>
-<header>
-  <h1>Stromwächter</h1>
-  <nav><a href="#spitzen">Spitzen</a><a href="#einstellungen">Einstellungen</a></nav>
-</header>
-<main>
-  <div id="hinweise" aria-live="polite"></div>
-
-  <section class="karte" id="jetzt" aria-label="Strompreis jetzt"></section>
-
-  <section class="karte">
-    <h2>Wann einschalten?</h2>
-    <div id="geraete"></div>
-  </section>
-
-  <section class="karte">
-    <h2>Auto laden</h2>
-    <form id="autoform" class="zeile">
-      <label>Noch zu laden<span class="mit-einheit"><input name="kwh" type="number" min="0" max="200" step="1" inputmode="decimal" required><i>kWh</i></span></label>
-      <label>Fertig bis<input name="fertig_bis" type="time" required></label>
-      <button>Planen</button>
-    </form>
-    <div id="auto"></div>
-  </section>
-
-  <section class="karte">
-    <h2>Strompreis heute und morgen</h2>
-    <p class="leise">Was eine kWh aus dem Netz kostet, mit Netz und Steuern, in ct. Die Balken zeigen die geplanten Zeiten.</p>
-    <div class="diagramm" id="d-preis"></div>
-  </section>
-
-  <section class="karte">
-    <h2>Sonne und Verbrauch</h2>
-    <p class="leise">Prognose in kW. Liegt die Sonne über dem Haus, ist Strom übrig.</p>
-    <div class="legende"><span><b class="s2"></b>PV-Anlage</span><span><b class="s3"></b>Haus ohne Auto</span></div>
-    <div class="diagramm" id="d-pv"></div>
-    <details><summary>Alle Werte als Tabelle</summary><div class="tabelle" id="t-werte"></div></details>
-  </section>
-
-  <section class="karte" id="spitzen">
-    <h2>Stromspitzen und Leistungspreis</h2>
-    <p id="lp-text"></p>
-    <div class="diagramm" id="d-spitzen"></div>
-    <div class="tabelle" id="t-spitzen"></div>
-    <form id="importform">
-      <label>15-Minuten-Werte vom Netzbetreiber einlesen (CSV)<input name="datei" type="file" accept=".csv,text/csv,text/plain" required></label>
-      <button>Einlesen</button>
-      <p class="antwort" role="status"></p>
-    </form>
-  </section>
-
-  <section class="karte" id="einstellungen">
-    <h2>Einstellungen</h2>
-    <form id="einstform" novalidate></form>
-  </section>
-</main>
+<main id="seite"></main>
+<nav id="leiste" aria-label="Bereiche" hidden></nav>
 <div id="tipp" role="status" hidden></div>
+<div id="toast" role="status"></div>
 <script src="/app.js"></script>
 </body>
 </html>
