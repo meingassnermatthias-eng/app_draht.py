@@ -174,15 +174,16 @@ function zeigePreis() {
   if (rest.length) r.svg.append(g("text", { x: r.B - r.R, y: r.O + 8, "text-anchor": "end" }, "geschätzt"));
   spuren.forEach((sp, i) => {
     const oben = r.y(r.tief) + 26 + i * 24;
-    let ende = 0;
     for (const [a, b] of sp.teile) {
       const w = Math.max(4, r.x(b) - r.x(a));
       r.svg.append(g("rect", { x: r.x(a), y: oben, width: w, height: 12, rx: 4, class: "plan" }));
-      ende = ende || r.x(a) + w;
     }
     if (sp.teile.length) {
-      const links = ende + 8 + sp.name.length * 7 > r.B;
-      r.svg.append(g("text", { x: links ? r.x(sp.teile[0][0]) - 6 : ende + 6, y: oben + 10, "text-anchor": links ? "end" : "start", class: "stark" }, sp.name));
+      // Name in die erste Lücke, in die er passt: hinter einem Balken, sonst vor dem ersten.
+      const breite = 12 + sp.name.length * 7.4, t = sp.teile;
+      const k = t.findIndex(([, b], j) => Math.max(r.x(b), r.x(t[j][0]) + 4) + breite <= (j + 1 < t.length ? r.x(t[j + 1][0]) : r.B));
+      const links = k < 0 || (k > 0 && r.x(t[0][0]) - breite >= 0);
+      r.svg.append(g("text", { x: links ? r.x(t[0][0]) - 6 : Math.max(r.x(t[k][1]), r.x(t[k][0]) + 4) + 6, y: oben + 10, "text-anchor": links ? "end" : "start", class: "stark" }, sp.name));
     }
   });
   tipp(r, slots, s => [[z(s.netz_ct) + " ct/kWh", s.geschaetzt ? "geschätzt" : "aus dem Netz"], ...(s.netz_rabatt ? [["−20 %", "auf den Netzpreis"]] : [])]);

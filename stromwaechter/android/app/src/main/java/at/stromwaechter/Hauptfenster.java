@@ -9,9 +9,12 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.Gravity;
 import android.webkit.GeolocationPermissions;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -25,7 +28,9 @@ public final class Hauptfenster extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> dateiAntwort;
     private GeolocationPermissions.Callback standortAntwort;
-    private String standortSeite;
+    private String standortSeite, adresse;
+    private boolean sichtbar, neuAufbauen;
+    private long letzterAufbau;
 
     @Override
     protected void onCreate(Bundle stand) {
@@ -42,8 +47,8 @@ public final class Hauptfenster extends Activity {
         }
         new Thread(() -> {
             try {
-                String adresse = Kern.adresse(this);
-                runOnUiThread(() -> zeige(adresse));
+                String a = Kern.adresse(this);
+                runOnUiThread(() -> zeige(a));
             } catch (RuntimeException ex) {
                 runOnUiThread(() -> warte.setText("Start fehlgeschlagen:\n" + ex.getMessage()));
             }
@@ -51,8 +56,10 @@ public final class Hauptfenster extends Activity {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void zeige(String adresse) {
+    private void zeige(String ziel) {
         if (isDestroyed()) return;
+        adresse = ziel;
+        letzterAufbau = SystemClock.elapsedRealtime();
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -60,12 +67,24 @@ public final class Hauptfenster extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                String ziel = r.getUrl().toString();
-                if (ziel.startsWith(eigene + "handy/einstellungen")) {
+                String klick = r.getUrl().toString();
+                if (klick.startsWith(eigene + "handy/einstellungen")) {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
                     return true;
                 }
-                return !ziel.startsWith(eigene);  // Fremde Seiten nie in der App öffnen
+                return !klick.startsWith(eigene);  // Fremde Seiten nie in der App öffnen
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // Android beendet den Anzeigeprozess bei wenig Speicher. Ohne das hier
+                // würde es die ganze App samt Zählerüberwachung mitreißen.
+                Log.w("Stromwaechter", "Anzeige beendet, abgestürzt: " + d.didCrash());
+                if (v != web) return true;
+                verwerfe();
+                if (sichtbar) zeigeNochmal();
+                else neuAufbauen = true;
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -115,6 +134,42 @@ public final class Hauptfenster extends Activity {
             standortAntwort.invoke(standortSeite, antworten.length > 0 && antworten[0] == PackageManager.PERMISSION_GRANTED, false);
             standortAntwort = null;
         }
+    }
+
+    private void verwerfe() {
+        setContentView(new TextView(this));
+        web.destroy();
+        web = null;
+    }
+
+    /** Lädt die Anzeige neu, aber nicht endlos, falls sie sofort wieder abstürzt. */
+    private void zeigeNochmal() {
+        neuAufbauen = false;
+        long jetzt = SystemClock.elapsedRealtime();
+        if (jetzt - letzterAufbau > 30_000) {
+            zeige(adresse);
+            return;
+        }
+        TextView t = new TextView(this);
+        t.setText("Die Anzeige lässt sich nicht laden. Bitte „Android System WebView“ im Play Store aktualisieren.\n\n"
+                + "Meldungen funktionieren trotzdem. Zum Wiederholen tippen.");
+        t.setTextSize(18);
+        t.setPadding(48, 96, 48, 48);
+        t.setOnClickListener(v -> zeige(adresse));
+        setContentView(t);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        sichtbar = true;
+        if (neuAufbauen) zeigeNochmal();
+    }
+
+    @Override
+    protected void onPause() {
+        sichtbar = false;
+        super.onPause();
     }
 
     @Override

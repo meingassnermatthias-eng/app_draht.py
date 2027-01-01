@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="blau">#257de0</color>
+    <color name="seite">#f9f9f9</color>
 </resources>

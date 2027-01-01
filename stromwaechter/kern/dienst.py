@@ -78,8 +78,8 @@ class Dienst:
                     self.fehler.pop("preise", None)
                     self._plan = (0, None)
                 except Exception as ex:
-                    self.fehler["preise"] = f"Börsenpreise nicht erreichbar ({ex})"
-                    log.warning(self.fehler["preise"])
+                    self.fehler["preise"] = f"Börsenpreise nicht erreichbar ({quellen.grund(ex)})"
+                    log.warning("%s [%r]", self.fehler["preise"], ex)
         stand, _ = self.sp.merker("pv")
         if jetzt >= self._naechster_wetterversuch and jetzt - stand > 3600:
             self._naechster_wetterversuch = jetzt + 600
@@ -89,8 +89,8 @@ class Dienst:
                 self.fehler.pop("wetter", None)
                 self._plan = (0, None)
             except Exception as ex:
-                self.fehler["wetter"] = f"Sonnenprognose nicht erreichbar ({ex}). Die Pläne rechnen ohne neue Sonnendaten."
-                log.warning(self.fehler["wetter"])
+                self.fehler["wetter"] = f"Sonnenprognose nicht erreichbar ({quellen.grund(ex)}). Die Pläne rechnen ohne neue Sonnendaten."
+                log.warning("%s [%r]", self.fehler["wetter"], ex)
 
     def frage_zaehler(self):
         e = self.e
@@ -99,7 +99,7 @@ class Dienst:
         try:
             w = zaehler.lies_live(e["zaehler"])
         except Exception as ex:
-            self.fehler["zaehler"] = f"Zähler nicht lesbar ({type(ex).__name__}: {ex})"
+            self.fehler["zaehler"] = f"Zähler nicht lesbar ({quellen.grund(ex)})"
             self.live = None
             return
         jetzt = self.jetzt()
@@ -209,12 +209,16 @@ class Dienst:
         sortiert = sorted(netz_heute)
         unter = sum(p < slot.netz_ct - 0.05 for p in sortiert) / len(sortiert)
         spanne = sortiert[-1] - sortiert[0]
+        lage = (slot.netz_ct - sortiert[0]) / spanne if spanne else 0  # 0 = Tagestief, 1 = Tageshoch
         if ueberschuss >= 1.0:
             stufe = "sonne"
         elif spanne < 2:
             stufe = "gleich"
         else:
-            stufe = "guenstig" if unter < 0.3 else "teuer" if unter >= 0.7 else "mittel"
+            # Der Rang allein reicht nicht: Kosten fast alle Stunden gleich viel, läge auch
+            # der Höchstpreis unter den billigsten 30 %.
+            stufe = ("guenstig" if lage < 0.1 or unter < 0.3 and lage < 0.5 else
+                     "teuer" if lage > 0.9 or unter >= 0.7 and lage > 0.5 else "mittel")
         return {"netz_ct": slot.netz_ct, "ueberschuss_kw": ueberschuss, "gemessen": bool(live), "stufe": stufe,
                 "min_ct": sortiert[0], "max_ct": sortiert[-1]}
 
@@ -295,8 +299,8 @@ class Dienst:
         try:
             self._senden(titel, text, wichtig, zeichen)
         except Exception as ex:
-            self.fehler["melden"] = f"Meldung nicht zugestellt ({ex})"
-            log.warning(self.fehler["melden"])
+            self.fehler["melden"] = f"Meldung nicht zugestellt ({quellen.grund(ex)})"
+            log.warning("%s [%r]", self.fehler["melden"], ex)
             return False
         self.fehler.pop("melden", None)
         self.sp.merke(name, titel, jetzt)

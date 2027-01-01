@@ -7,7 +7,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
-from . import einstellungen, zaehler
+from . import einstellungen, quellen, zaehler
 
 DATEIEN = {"/": ("index.html", "text/html; charset=utf-8"),
            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -46,8 +46,11 @@ def macht_handler(dienst, ist_demo=False, ist_handy=False, schluessel=None):
                 keks = SimpleCookie(self.headers.get("Cookie") or "").get("k")
             except CookieError:
                 keks = None
-            vorhanden = keks.value if keks else parse_qs(urlsplit(self.path).query).get("k", [""])[0]
-            return hmac.compare_digest(vorhanden.encode(), schluessel.encode())
+            # Beides prüfen: Android hebt das Cookie über einen Neustart der App auf, und
+            # dann gilt nur noch das neue Geheimnis aus der Adresse.
+            k = parse_qs(urlsplit(self.path).query).get("k", [""])[0]
+            return any(hmac.compare_digest(x.encode(), schluessel.encode())
+                       for x in (k, keks.value if keks else ""))
 
         def do_GET(self):
             pfad = self.path.split("?")[0]
@@ -103,14 +106,14 @@ def macht_handler(dienst, ist_demo=False, ist_handy=False, schluessel=None):
                 try:
                     return {"ok": True, **zaehler.lies_live(e["zaehler"])}
                 except Exception as ex:
-                    raise ValueError(f"Keine Werte erhalten ({type(ex).__name__}: {ex})") from ex
+                    raise ValueError(f"Keine Werte erhalten ({quellen.grund(ex)})") from ex
             if self.path == "/api/testmeldung":
                 if not ist_handy and not dienst.e["melden"]["thema"]:
                     raise ValueError("Bitte zuerst ein Thema eintragen und speichern.")
                 try:
                     dienst._senden("Stromwächter", "Die Meldungen funktionieren.", 3, "white_check_mark")
                 except Exception as ex:
-                    raise ValueError(f"Nicht zugestellt ({ex})") from ex
+                    raise ValueError(f"Nicht zugestellt ({quellen.grund(ex)})") from ex
                 return {"ok": True}
             raise ValueError("Unbekannte Aktion")
 

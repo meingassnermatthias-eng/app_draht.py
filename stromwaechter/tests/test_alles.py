@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from kern import einstellungen, handy, planer, quellen, zaehler
 from kern.dienst import Dienst
+from kern.planer import Slot
 from kern.server import macht_handler
 from kern.speicher import Speicher
 from kern.tarif import Tarif
@@ -295,6 +296,9 @@ class HandyTest(unittest.TestCase):
         code, kopf, seite = frage("/?k=" + geheim)
         self.assertEqual(code, 200)
         self.assertIn(b"Stromw", seite)
+        # Nach einem Neustart schickt Android noch das Cookie vom letzten Mal mit.
+        self.assertEqual(frage("/?k=" + geheim, Cookie="k=vom-letzten-start")[0], 200)
+        self.assertEqual(frage("/api/status", Cookie="k=vom-letzten-start")[0], 403)
         keks = kopf["Set-Cookie"].split(";")[0]
         self.assertTrue(json.loads(frage("/api/status", Cookie=keks)[2])["handy"])
         neu = json.dumps({"eingerichtet": True, "zaehler": {"art": "shelly", "adresse": basis, "hintergrund": True}}).encode()
@@ -335,7 +339,7 @@ class QuellenTest(unittest.TestCase):
         kaputt.add("aw")
         self.assertEqual(quellen.hole_preise(a, a + 86400, 60)[1], "energy-charts.info")
         kaputt.add("ec")
-        with self.assertRaisesRegex(RuntimeError, "aWATTar: aus; energy-charts.info: aus"):
+        with self.assertRaisesRegex(RuntimeError, "aWATTar: keine Verbindung; energy-charts.info: keine Verbindung"):
             quellen.hole_preise(a, a + 86400, 60)
 
     def test_pv_zeitstempel_ist_intervallende(self):
@@ -363,6 +367,39 @@ class EinstellungenTest(unittest.TestCase):
         im_browser = einstellungen.fuer_browser(alt)
         self.assertNotIn("geheim", json.dumps(im_browser))
         self.assertEqual(einstellungen.pruefe(im_browser, alt)["zaehler"]["token"], "geheim")
+
+
+class AmpelTest(unittest.TestCase):
+    def stufe(self, jetzt, tagespreise):
+        d = Dienst.__new__(Dienst)
+        return d._jetzt(Slot(0, jetzt, 5, 0, 0.3), tagespreise)["stufe"]
+
+    def test_hoechstpreis_ist_nie_guenstig(self):
+        flach_mit_delle = [30.9] * 87 + [15.3] * 9
+        self.assertEqual(self.stufe(30.9, flach_mit_delle), "teuer")
+        self.assertEqual(self.stufe(15.3, flach_mit_delle), "guenstig")
+
+    def test_tiefstpreis_ist_nie_teuer(self):
+        flach_mit_spitze = [12] * 90 + [50] * 6
+        self.assertEqual(self.stufe(12, flach_mit_spitze), "guenstig")
+        self.assertEqual(self.stufe(50, flach_mit_spitze), "teuer")
+
+    def test_gewoehnlicher_tag(self):
+        tag = list(range(10, 34))
+        self.assertEqual([self.stufe(p, tag) for p in (10, 15, 21, 29, 33)],
+                         ["guenstig", "guenstig", "mittel", "teuer", "teuer"])
+        self.assertEqual(self.stufe(20, [20, 21]), "gleich")
+
+
+class GrundTest(unittest.TestCase):
+    def test_verstaendliche_fehler(self):
+        import socket
+        import ssl
+        netz = urllib.error.URLError
+        for ex, text in [(netz(socket.gaierror(7, "x")), "Internetverbindung"), (netz(TimeoutError()), "keine Antwort"),
+                         (netz(ssl.SSLCertVerificationError("x")), "sichere Verbindung"), (ConnectionRefusedError(), "abgelehnt"),
+                         (urllib.error.HTTPError("u", 429, "x", {}, None), "zu viele"), (ValueError("Feld fehlt"), "Feld fehlt")]:
+            self.assertIn(text, quellen.grund(ex))
 
 
 class DienstTest(unittest.TestCase):

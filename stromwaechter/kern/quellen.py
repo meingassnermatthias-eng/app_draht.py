@@ -1,6 +1,8 @@
 """Externe Daten: Börsenpreise und Wetter. Es werden nur Koordinaten und Datum gesendet."""
 import json
+import socket
 import ssl
+import urllib.error
 import urllib.request
 from urllib.parse import urlencode
 
@@ -18,6 +20,29 @@ def hole_json(url, kopf=None, tls_pruefen=True, timeout=20):
         ctx.verify_mode = ssl.CERT_NONE
     with urllib.request.urlopen(anfrage, timeout=timeout, context=ctx) as r:
         return json.loads(r.read(5_000_000))
+
+
+def grund(ex):
+    """Übersetzt Netzwerkfehler in einen Satz, mit dem man etwas anfangen kann."""
+    if isinstance(ex, urllib.error.HTTPError):
+        return {401: "Zugang verweigert", 403: "Zugang verweigert", 404: "Adresse gibt es dort nicht",
+                429: "zu viele Abfragen, später geht es wieder"}.get(ex.code, f"Gegenstelle meldet Fehler {ex.code}")
+    innen = ex.reason if isinstance(ex, urllib.error.URLError) else ex
+    if isinstance(innen, socket.gaierror):
+        return "Name nicht gefunden, besteht eine Internetverbindung?"
+    if isinstance(innen, TimeoutError):
+        return "keine Antwort"
+    if isinstance(innen, ssl.SSLError):
+        return "sichere Verbindung fehlgeschlagen"
+    if isinstance(innen, ConnectionError):
+        return "Verbindung abgelehnt oder abgebrochen"
+    if isinstance(innen, OSError):
+        return "keine Verbindung"
+    if isinstance(innen, json.JSONDecodeError):
+        return "unverständliche Antwort"
+    if isinstance(innen, KeyError):
+        return f"Feld {innen} fehlt in der Antwort"
+    return str(innen) or type(innen).__name__
 
 
 def preise_energy_charts(roh):
@@ -64,7 +89,7 @@ def hole_preise(von, bis, raster=60):
                 return p, name
             fehler.append(f"{name}: keine Werte")
         except Exception as ex:  # Netz, JSON oder Format: nächste Quelle versuchen
-            fehler.append(f"{name}: {ex}")
+            fehler.append(f"{name}: {grund(ex)}")
     raise RuntimeError("; ".join(fehler))
 
 
