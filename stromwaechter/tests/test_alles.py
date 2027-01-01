@@ -10,9 +10,9 @@ import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from app import macht_handler
-from kern import einstellungen, planer, quellen, zaehler
+from kern import einstellungen, handy, planer, quellen, zaehler
 from kern.dienst import Dienst
+from kern.server import macht_handler
 from kern.speicher import Speicher
 from kern.tarif import Tarif
 from kern.zeit import VIERTEL, WIEN, naechste_uhrzeit, tagesanfang, uhr
@@ -256,6 +256,54 @@ class NetzwerkTest(unittest.TestCase):
         self.assertEqual(pfad, "/")
         self.assertEqual(json.loads(koerper), {"topic": "probe", "title": "Günstig", "message": "Text",
                                                "priority": 4, "tags": ["warning"]})
+
+
+class HandyTest(unittest.TestCase):
+    """Die Python-Seite der Android-App mit einer nachgebauten Brücke."""
+
+    def test_ablauf_wie_in_der_app(self):
+        gemeldet, wacht = [], []
+
+        class Bruecke:
+            def melde(self, titel, text, wichtig):
+                gemeldet.append((titel, text, wichtig))
+
+            def wacht(self, an):
+                wacht.append(an)
+        original = quellen.hole_preise, quellen.hole_pv
+        self.addCleanup(lambda: (setattr(quellen, "hole_preise", original[0]), setattr(quellen, "hole_pv", original[1])))
+        quellen.hole_preise = lambda von, bis, raster: ({t: 5.0 for t in range(von, bis, VIERTEL)}, "Test")
+        quellen.hole_pv = lambda e: {}
+        ordner = tempfile.TemporaryDirectory()
+        self.addCleanup(ordner.cleanup)
+        adresse = handy.starte(ordner.name + "/daten", Bruecke())
+        self.addCleanup(handy.beende)
+        self.assertEqual(handy.starte("/egal", None), adresse, "zweiter Aufruf startet nichts neu")
+        self.assertEqual(wacht, [False])
+        basis, geheim = adresse.split("/?k=")
+
+        def frage(pfad, daten=None, **kopf):
+            a = urllib.request.Request(basis + pfad, data=daten, headers=kopf)
+            try:
+                with urllib.request.urlopen(a) as r:
+                    return r.status, r.headers, r.read()
+            except urllib.error.HTTPError as ex:
+                return ex.code, ex.headers, ex.read()
+
+        self.assertEqual(frage("/api/status")[0], 403, "andere Apps sehen nichts")
+        self.assertEqual(frage("/?k=falsch")[0], 403)
+        code, kopf, seite = frage("/?k=" + geheim)
+        self.assertEqual(code, 200)
+        self.assertIn(b"Stromw", seite)
+        keks = kopf["Set-Cookie"].split(";")[0]
+        self.assertTrue(json.loads(frage("/api/status", Cookie=keks)[2])["handy"])
+        neu = json.dumps({"eingerichtet": True, "zaehler": {"art": "shelly", "adresse": basis, "hintergrund": True}}).encode()
+        self.assertEqual(frage("/api/einstellungen", neu, Cookie=keks)[0], 403)
+        self.assertEqual(frage("/api/einstellungen", neu, Cookie=keks, **{"X-Stromwaechter": "1"})[0], 200)
+        self.assertEqual(wacht[-1], True)
+        self.assertEqual(frage("/api/testmeldung", b"{}", Cookie=keks, **{"X-Stromwaechter": "1"})[0], 200)
+        self.assertEqual(gemeldet[-1][0], "Stromwächter")
+        handy.hintergrund()
 
 
 class QuellenTest(unittest.TestCase):

@@ -317,14 +317,16 @@ function baueForm() {
       textfeld("zaehler.pfad_lieferung", "Pfad Einspeisung in W", za.pfad_lieferung, { placeholder: "automatisch" }),
       textfeld("zaehler.pfad_pv", "Pfad PV-Leistung in W", za.pfad_pv, { placeholder: "automatisch" })),
     haken("zaehler.tls_pruefen", "Zertifikat prüfen. Nur abschalten, wenn das Gerät im Heimnetz ein eigenes Zertifikat hat.", za.tls_pruefen),
+    S.handy ? haken("zaehler.hintergrund", "Zähler dauernd überwachen, auch wenn die App zu ist. Nötig für die Spitzenwarnung, braucht mehr Akku und geht nur im WLAN zu Hause.", za.hintergrund) : null,
     h("button", { type: "button", class: "zweit", onclick: async () => {
       melde(testz, "Wird abgefragt …");
       try { const w = await sende("/api/zaehlertest", JSON.stringify(lese().zaehler));
         melde(testz, `Funktioniert: ${w.netz_w >= 0 ? "Bezug" : "Einspeisung"} ${z(Math.abs(w.netz_w), 0)} W` + (w.pv_w != null ? `, PV ${z(w.pv_w, 0)} W` : "") + ". Bitte mit der Anzeige am Zähler vergleichen."); }
       catch (x) { melde(testz, x.message, true); } } }, "Zähler testen"), testz),
     gruppe("Meldungen aufs Handy", false,
-      h("p", { class: "leise" }, "Kostenlose App „ntfy“ installieren und dort dieses Thema abonnieren. Wer das Thema kennt, kann mitlesen, also nicht weitergeben."),
-    h("div", { class: "felder" }, textfeld("melden.thema", "Thema", m.thema), textfeld("melden.server", "Server", m.server),
+      S.handy ? h("p", {}, "Die Meldungen kommen direkt von dieser App. Damit Android sie nicht verzögert, den Akku für Stromwächter auf „Nicht eingeschränkt“ stellen. ",
+      h("a", { href: "/handy/einstellungen" }, "App-Einstellungen öffnen")) : h("p", { class: "leise" }, "Kostenlose App „ntfy“ installieren und dort dieses Thema abonnieren. Wer das Thema kennt, kann mitlesen, also nicht weitergeben."),
+    h("div", { class: "felder" }, S.handy ? null : textfeld("melden.thema", "Thema", m.thema), S.handy ? null : textfeld("melden.server", "Server", m.server),
       zeitfeld("melden.ruhe_von", "Nachtruhe von", m.ruhe_von), zeitfeld("melden.ruhe_bis", "bis", m.ruhe_bis), zeitfeld("melden.abend", "Nachtladung ankündigen um", m.abend),
       feld("melden.spitze_ab_kw", "Spitzenwarnung ab", m.spitze_ab_kw, { einheit: "kW" }), feld("melden.ueberschuss_ab_kw", "Überschuss melden ab", m.ueberschuss_ab_kw, { einheit: "kW" })),
     haken("melden.tagesvorschau", "Beste Zeiten für morgen, sobald die Preise da sind", m.tagesvorschau), haken("melden.auto", "Auto laden", m.auto),
@@ -344,7 +346,7 @@ function lese() {
   for (const el of f.querySelectorAll("[data-pfad]")) {
     if (el.closest("[data-liste]")) continue;
     const [a, b] = el.dataset.pfad.split("."), v = el.type === "number" || el.type === "checkbox" ? wert(el) : leerText(wert(el));
-    if (b) (out[a] ||= {})[b] = v; else out[a] = v;
+    if (b) (out[a] = out[a] || {})[b] = v; else out[a] = v;
   }
   for (const liste of ["pv_flaechen", "geraete"]) out[liste] = [...f.querySelectorAll(`[data-liste=${liste}]`)].map(b => {
     const o = b.dataset.id ? { id: b.dataset.id } : {};
@@ -361,7 +363,7 @@ async function lade() {
     const r = await fetch("/api/status");
     if (!r.ok) throw new Error();
     S = await r.json();
-  } catch { $("#hinweise").replaceChildren(h("div", { class: "hinweis" }, "Keine Verbindung zum Stromwächter. Läuft das Programm noch?")); return; }
+  } catch { $("#hinweise").replaceChildren(h("div", { class: "hinweis" }, "Keine Verbindung zum Stromwächter. Bitte neu starten.")); return; }
   zeigeHinweise(); zeigeJetzt(); zeigeGeraete(); zeigeAuto();
   if (!document.querySelector(".diagramm svg:hover, .diagramm svg:focus")) zeichne();
   if (!formGebaut) { baueForm(); formGebaut = true; }

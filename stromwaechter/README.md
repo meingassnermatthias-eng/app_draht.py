@@ -8,11 +8,30 @@ Sagt dir, wann Strom günstig ist, wann du Auto und Waschmaschine am besten eins
 - **Auto laden**: kWh und Uhrzeit eingeben, die App nennt Startzeit und Ampere.
 - **PV zuerst**: Die Sonnenprognose für dein Dach wird eingerechnet. Eigener Strom kostet nur die entgangene Einspeisung.
 - **Spitzenwarnung**: Läuft eine Viertelstunde auf eine neue Höchstspitze zu, kommt eine Meldung, solange du noch reagieren kannst.
-- **Meldungen aufs Handy** über die kostenlose App [ntfy](https://ntfy.sh).
+- **Meldungen aufs Handy**: in der Android-App direkt, in der PC-Version über die kostenlose App [ntfy](https://ntfy.sh).
 
 Die App schaltet nichts selbst ein. Sie gibt nur Bescheid.
 
-## Starten
+## Android-App (APK)
+
+Die App läuft ganz allein am Handy (ab Android 8), ein eigener Rechner ist nicht nötig.
+
+1. APK-Datei am Handy öffnen und die Installation aus dieser Quelle erlauben. Android warnt dabei, weil die App nicht aus dem Play Store kommt.
+2. Benachrichtigungen erlauben und die Einstellungen ausfüllen. Erst danach kommen Meldungen.
+3. In den App-Einstellungen von Android den Akku auf „Nicht eingeschränkt“ stellen. Sonst verzögern manche Hersteller die Meldungen.
+
+Die Spitzenwarnung braucht einen Zähler im Heimnetz und den Haken „Zähler dauernd überwachen“. Das Handy muss dafür im WLAN zu Hause sein. Wer lückenlos messen will, nimmt die PC-Version.
+
+Selbst bauen (Android SDK 35 und Python 3.11 nötig):
+
+```
+cd android
+gradle assembleRelease
+```
+
+Zum Signieren eine Datei `schluessel.properties` mit `datei`, `alias` und `passwort` anlegen und ihren Pfad in `STROMWAECHTER_SCHLUESSEL` angeben. Updates lassen sich nur mit demselben Schlüssel installieren. Der Schlüssel gehört nicht ins Repository.
+
+## PC-Version starten
 
 Du brauchst einen Rechner, der immer läuft (Raspberry Pi, NAS, alter PC), mit Python 3.11 oder neuer. Zusatzpakete sind nicht nötig, nur unter Windows einmal `pip install tzdata`.
 
@@ -52,7 +71,7 @@ Danach `sudo systemctl enable --now stromwaechter`.
 1. **Stromvertrag**: Voreingestellt ist aWATTar HOURLY (Stundenpreise, 1,5 ct/kWh netto Aufschlag). Bitte mit dem eigenen Vertrag vergleichen. Bei Fixpreis ändert der Börsenpreis deine Rechnung nicht, dann zählen nur Sonne und verbilligte Netzzeiten.
 2. **Netzbereich** wählen. Für einige Bereiche fehlt der Arbeitspreis (siehe unten), dann bitte von der Netzrechnung eintragen.
 3. **PV**: Standort, Dachneigung und Ausrichtung. Vorgabe sind 19,4 kWp, 30 Grad, Süden. Mehrere Dachflächen sind möglich.
-4. **Meldungen**: ntfy am Handy installieren und das angezeigte Thema abonnieren.
+4. **Meldungen** (nur PC-Version): ntfy am Handy installieren und das angezeigte Thema abonnieren.
 5. **Smart Meter** verbinden (nächster Abschnitt).
 
 ## Smart Meter verbinden
@@ -92,7 +111,7 @@ Die Zahlen stammen aus Berichten über die Verordnung BGBl. II 381/2026 (SNE-T-V
 
 - Börsenpreise: aWATTar, ersatzweise energy-charts.info (bei Viertelstundentarifen umgekehrt). Gesendet wird nur das Datum.
 - Sonnenprognose: Open-Meteo. Gesendet werden Dachdaten und der auf etwa 1 km gerundete Standort.
-- Meldungen: ntfy.sh oder dein eigener ntfy-Server. Wer das Thema kennt, kann mitlesen.
+- Meldungen der PC-Version: ntfy.sh oder dein eigener ntfy-Server. Wer das Thema kennt, kann mitlesen.
 
 Messwerte und Einstellungen bleiben im Ordner `daten/`. Er ist vom Hochladen ins Repository ausgenommen.
 

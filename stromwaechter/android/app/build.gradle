@@ -1,0 +1,58 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+// Der Schlüssel zum Signieren liegt bewusst außerhalb des Repositorys.
+def schluessel = new Properties()
+def schluesselDatei = file(System.getenv("STROMWAECHTER_SCHLUESSEL") ?: "schluessel.properties")
+if (schluesselDatei.exists()) schluesselDatei.withInputStream { schluessel.load(it) }
+
+android {
+    namespace "at.stromwaechter"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "at.stromwaechter"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+        // x86_64 nur zum Testen im Emulator: gradle assembleRelease -Pemulator
+        ndk { abiFilters(*(project.hasProperty("emulator") ? ["x86_64"] : ["arm64-v8a", "armeabi-v7a"])) }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    signingConfigs {
+        release {
+            if (schluesselDatei.exists()) {
+                storeFile schluesselDatei.toPath().resolveSibling(schluessel.datei).toFile()
+                storePassword schluessel.passwort
+                keyAlias schluessel.alias
+                keyPassword schluessel.passwort
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (schluesselDatei.exists()) signingConfig signingConfigs.release
+        }
+    }
+}
+
+// Dieselbe Rechenlogik und Oberfläche wie in der PC-Version, nichts wird kopiert.
+chaquopy {
+    defaultConfig {
+        version "3.11"  // ab 3.12 keine 32-Bit-Handys mehr
+        pip { install "tzdata" }  // Zeitzonen, Android bringt kein für Python lesbares Format mit
+    }
+    sourceSets {
+        main {
+            srcDir "../.."
+            include "kern/**/*.py", "web/**"
+        }
+    }
+}

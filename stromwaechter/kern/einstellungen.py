@@ -54,7 +54,7 @@ VORGABE = {
     ],
     # Smart Meter / Wechselrichter im Heimnetz
     "zaehler": {"art": "aus", "adresse": "", "kopfzeile": "", "token": "", "tls_pruefen": True,
-                "pfad_bezug": "", "pfad_lieferung": "", "pfad_pv": "", "intervall_s": 10},
+                "pfad_bezug": "", "pfad_lieferung": "", "pfad_pv": "", "intervall_s": 10, "hintergrund": False},
     # Meldungen
     "melden": {"server": "https://ntfy.sh", "thema": "", "ruhe_von": "22:00", "ruhe_bis": "06:30",
                "abend": "20:30", "tagesvorschau": True, "auto": True, "spitze": True,
@@ -178,7 +178,8 @@ def pruefe(neu, alt=None):
     _wahl("Zähler", z["art"], ("aus", "fronius", "shelly", "adapter", "homeassistant", "frei"))
     if z["art"] != "aus":
         z["adresse"] = _url("Zähler-Adresse", str(z["adresse"]).strip())
-    z["tls_pruefen"] = bool(z["tls_pruefen"])
+    for k in ("tls_pruefen", "hintergrund"):
+        z[k] = bool(z[k])
     z["intervall_s"] = int(_zahl("Abfrage-Intervall", z["intervall_s"], 5, 60))
     for k in ("kopfzeile", "token", "pfad_bezug", "pfad_lieferung", "pfad_pv"):
         z[k] = str(z[k]).strip()

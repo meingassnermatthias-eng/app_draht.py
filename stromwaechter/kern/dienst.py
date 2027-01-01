@@ -29,13 +29,15 @@ def zahl(x, stellen=1):
 
 
 class Dienst:
-    def __init__(self, ablage, speicher, uhr_fn=time.time, senden=None):
+    def __init__(self, ablage, speicher, uhr_fn=time.time, senden=None, nativ=False):
         self.ablage, self.sp, self.jetzt = ablage, speicher, uhr_fn
         self.e = ablage.laden()
         self._senden = senden or self._ntfy
         self.viertel = zaehler.Viertelstunde()
         self.live, self.fehler, self.preisquelle = None, {}, None
-        self.schloss = threading.RLock()
+        self.nativ = nativ  # Meldungen gehen direkt an Android statt über ntfy
+        self.nach_aenderung = lambda e: None
+        self.schloss, self.meldeschloss = threading.RLock(), threading.Lock()
         self._plan = (0, None)
         self._naechster_preisversuch = self._naechster_wetterversuch = 0
         self.stopp = threading.Event()
@@ -57,6 +59,7 @@ class Dienst:
             if pv_neu:
                 self._naechster_wetterversuch = 0
                 self.sp.merke("pv", None, 0)
+        self.nach_aenderung(e)
 
     def hole_daten(self):
         jetzt = self.jetzt()
@@ -279,8 +282,12 @@ class Dienst:
 
     def melde(self, schluessel, titel, text, wichtig=3, zeichen="", sperre_s=None):
         """Schickt eine Meldung höchstens einmal je Schlüssel bzw. einmal je Sperrzeit."""
-        if not self.e["melden"]["thema"] or not self.e["eingerichtet"]:
+        if not self.e["eingerichtet"] or not (self.nativ or self.e["melden"]["thema"]):
             return False
+        with self.meldeschloss:  # Hintergrund und Wecker dürfen nicht doppelt melden
+            return self._melde(schluessel, titel, text, wichtig, zeichen, sperre_s)
+
+    def _melde(self, schluessel, titel, text, wichtig, zeichen, sperre_s):
         name, jetzt = "m:" + schluessel, self.jetzt()
         zuletzt = self.sp.merker(name)[0]
         if zuletzt and (sperre_s is None or jetzt - zuletzt < sperre_s):
@@ -407,7 +414,8 @@ class Dienst:
         def zaehler_schleife():
             while not self.stopp.is_set():
                 self.frage_zaehler()
-                self.stopp.wait(self.e["zaehler"]["intervall_s"])
+                # Nicht erreichbar (z. B. Handy unterwegs): seltener nachfragen.
+                self.stopp.wait(60 if "zaehler" in self.fehler else self.e["zaehler"]["intervall_s"])
 
         def haupt_schleife():
             while not self.stopp.is_set():
