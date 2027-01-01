@@ -1,0 +1,94 @@
+"""Externe Daten: Börsenpreise und Wetter. Es werden nur Koordinaten und Datum gesendet."""
+import json
+import ssl
+import urllib.request
+from urllib.parse import urlencode
+
+from .zeit import VIERTEL, lokal
+
+AGENT = "stromwaechter/1.0"
+
+
+def hole_json(url, kopf=None, tls_pruefen=True, timeout=20):
+    anfrage = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", **(kopf or {})})
+    ctx = None
+    if not tls_pruefen:  # nur für Geräte im Heimnetz mit selbst ausgestelltem Zertifikat
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    with urllib.request.urlopen(anfrage, timeout=timeout, context=ctx) as r:
+        return json.loads(r.read(5_000_000))
+
+
+def preise_energy_charts(roh):
+    """energy-charts.info, Gebotszone AT, €/MWh, Viertelstunden. -> {start: ct/kWh}"""
+    zeiten, werte = roh["unix_seconds"], roh["price"]
+    out = {}
+    for i, (t, p) in enumerate(zip(zeiten, werte)):
+        if p is None:
+            continue
+        schritt = zeiten[i + 1] - t if i + 1 < len(zeiten) else (t - zeiten[i - 1] if i else 3600)
+        for k in range(max(1, min(schritt, 3600) // VIERTEL)):
+            out[int(t) + k * VIERTEL] = p / 10
+    return out
+
+
+def preise_awattar(roh):
+    """aWATTar Österreich, €/MWh, Stundenwerte in Millisekunden."""
+    out = {}
+    for d in roh["data"]:
+        for t in range(d["start_timestamp"] // 1000, d["end_timestamp"] // 1000, VIERTEL):
+            out[t] = d["marketprice"] / 10
+    return out
+
+
+def hole_preise(von, bis):
+    """Liefert (preise, quelle). Fällt auf aWATTar zurück, wenn energy-charts ausfällt."""
+    fehler = []
+    tag_von, tag_bis = (lokal(t).strftime("%Y-%m-%d") for t in (von, bis - 1))
+    for name, url, leser in (
+        ("energy-charts.info", "https://api.energy-charts.info/price?"
+         + urlencode({"bzn": "AT", "start": tag_von, "end": tag_bis}), preise_energy_charts),
+        ("aWATTar", "https://api.awattar.at/v1/marketdata?"
+         + urlencode({"start": von * 1000, "end": bis * 1000}), preise_awattar),
+    ):
+        try:
+            p = leser(hole_json(url))
+            if p:
+                return p, name
+            fehler.append(f"{name}: keine Werte")
+        except Exception as ex:  # Netz, JSON oder Format: nächste Quelle versuchen
+            fehler.append(f"{name}: {ex}")
+    raise RuntimeError("; ".join(fehler))
+
+
+def pv_leistung(roh, flaeche, wirkungsgrad):
+    """Open-Meteo-Einstrahlung auf die geneigte Fläche -> {start: kW}.
+
+    Der Zeitstempel markiert das Ende der gemittelten Viertelstunde.
+    """
+    m = roh["minutely_15"]
+    out = {}
+    for t, gti, temp in zip(m["time"], m["global_tilted_irradiance"], m["temperature_2m"]):
+        if gti is None:
+            continue
+        zelle = (temp if temp is not None else 10) + gti * 0.03
+        faktor = 1 - 0.0035 * (zelle - 25)
+        out[int(t) - VIERTEL] = max(0.0, flaeche["kwp"] * gti / 1000 * wirkungsgrad * faktor)
+    return out
+
+
+def hole_pv(e):
+    summe = {}
+    for f in e["pv_flaechen"]:
+        if f["kwp"] <= 0:
+            continue
+        roh = hole_json("https://api.open-meteo.com/v1/forecast?" + urlencode({
+            "latitude": round(e["breite"], 2), "longitude": round(e["laenge"], 2),
+            "minutely_15": "global_tilted_irradiance,temperature_2m", "tilt": f["neigung"],
+            "azimuth": f["azimut"], "timeformat": "unixtime", "timezone": "Europe/Vienna",
+            "forecast_days": 3}))
+        for t, kw in pv_leistung(roh, f, e["pv_wirkungsgrad"]).items():
+            summe[t] = summe.get(t, 0.0) + kw
+    grenze = e["pv_wr_kw"]
+    return {t: min(kw, grenze) if grenze else kw for t, kw in summe.items()}

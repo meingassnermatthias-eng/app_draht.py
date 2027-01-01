@@ -1,0 +1,103 @@
+# Stromwächter
+
+Sagt dir, wann Strom günstig ist, wann du Auto und Waschmaschine am besten einschaltest, und warnt vor teuren Stromspitzen. Gemacht für Österreich, mit PV-Anlage, Smart Meter und den neuen Netzentgelten ab 2027.
+
+## Was die App macht
+
+- **Beste Zeiten** für Waschmaschine, Geschirrspüler, Trockner usw., heute und morgen, mit Kosten in Euro.
+- **Auto laden**: kWh und Uhrzeit eingeben, die App nennt Startzeit und Ampere.
+- **PV zuerst**: Die Sonnenprognose für dein Dach wird eingerechnet. Eigener Strom kostet nur die entgangene Einspeisung.
+- **Spitzenwarnung**: Läuft eine Viertelstunde auf eine neue Höchstspitze zu, kommt eine Meldung, solange du noch reagieren kannst.
+- **Meldungen aufs Handy** über die kostenlose App [ntfy](https://ntfy.sh).
+
+Die App schaltet nichts selbst ein. Sie gibt nur Bescheid.
+
+## Starten
+
+Du brauchst einen Rechner, der immer läuft (Raspberry Pi, NAS, alter PC), mit Python 3.11 oder neuer. Zusatzpakete sind nicht nötig, nur unter Windows einmal `pip install tzdata`.
+
+```
+cd stromwaechter
+python3 app.py --demo     # ausprobieren mit erfundenen Daten
+python3 app.py            # echter Betrieb
+```
+
+Dann am Handy im WLAN `http://<Adresse des Rechners>:8088` öffnen und über „Zum Startbildschirm“ als App ablegen.
+
+**Nur im Heimnetz betreiben.** Die Oberfläche hat kein Passwort, also keinen Port im Router freigeben. Von unterwegs geht es über ein VPN, die Meldungen kommen auch ohne.
+
+### Automatisch starten (Raspberry Pi)
+
+`/etc/systemd/system/stromwaechter.service` anlegen, Pfad und Benutzer anpassen:
+
+```
+[Unit]
+Description=Stromwaechter
+After=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/app_draht.py/stromwaechter
+ExecStart=/usr/bin/python3 app.py
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Danach `sudo systemctl enable --now stromwaechter`.
+
+## Einrichten
+
+1. **Stromvertrag**: Spotpreis oder Fixpreis. Bei Fixpreis ändert der Börsenpreis deine Rechnung nicht, dann zählen nur Sonne und verbilligte Netzzeiten.
+2. **Netzbereich** wählen. Für einige Bereiche fehlt der Arbeitspreis (siehe unten), dann bitte von der Netzrechnung eintragen.
+3. **PV**: Standort, Dachneigung und Ausrichtung. Vorgabe sind 19,4 kWp, 30 Grad, Süden. Mehrere Dachflächen sind möglich.
+4. **Meldungen**: ntfy am Handy installieren und das angezeigte Thema abonnieren.
+5. **Smart Meter** verbinden (nächster Abschnitt).
+
+## Smart Meter verbinden
+
+| Weg | Was du brauchst | Kann |
+|---|---|---|
+| CSV-Datei | Viertelstundenwerte im Portal des Netzbetreibers aktivieren (Opt-in) und exportieren | bisherige Spitzen auswerten |
+| Fronius | Wechselrichter mit Fronius Smart Meter, Solar API eingeschaltet | live, mit PV-Leistung |
+| Shelly Pro 3EM | am Hausanschluss eingebaut (Elektriker) | live |
+| Smart-Meter-Adapter | Kundenschnittstelle beim Netzbetreiber freischalten, Schlüssel im Adapter eintragen, Token erzeugen | live, direkt vom Zähler |
+| Home Assistant | Adresse `http://…:8123/api/states/sensor.name`, langlebiger Token | live |
+| anderes | jede Adresse im Heimnetz, die JSON liefert; Ebenen im Pfad mit `/` trennen | live |
+
+Nach dem Eintragen auf „Zähler testen“ drücken und mit der Anzeige am Zähler vergleichen: Bezug muss positiv sein.
+
+## Die neuen Netzentgelte
+
+- **Leistungspreis**: Es zählt die höchste Viertelstunde im Monat, mindestens 2 kW. Der Teil über 10 kW kostet 50 % mehr.
+- **SNAP**: April bis September, 10 bis 16 Uhr, Netz-Arbeitspreis 20 % billiger. Nur mit Viertelstundenmessung.
+- **WiNAP**: Oktober bis März, 23 bis 5 Uhr, 20 % billiger, erstmals ab Oktober 2027.
+
+Hinterlegte Werte (netto, Stand 1. 1. 2027, in `kern/tarif.py`):
+
+| Netzbereich | Leistungspreis ab | €/kW und Monat bis / über 10 kW | Arbeitspreis ct/kWh | Stand |
+|---|---|---|---|---|
+| Kärnten | 1. 7. 2027 | 3,51 / 5,27 | 10,52, ab Juli 7,79 | beschlossen |
+| Klagenfurt | 1. 7. 2027 | 2,50 / 3,75 | fehlt, ab Juli 5,68 | beschlossen |
+| Salzburg | 1. 10. 2027 | 2,10 / 3,15 | fehlt, ab Oktober 5,18 | beschlossen |
+| Niederösterreich | 2028 | offen | 7,52 | beschlossen |
+| Burgenland, Steiermark, Tirol, Vorarlberg, Kleinwalsertal | 2028 | offen | 8,44 / 8,31 / 6,68 / 4,20 / 16,67 | Entwurf |
+| Wien | 2028 | 2,46 / 3,69 (Entwurf) | fehlt | Entwurf |
+| Oberösterreich, Linz, Graz, Innsbruck | 2028 | offen | fehlt | fehlt |
+
+Die Zahlen stammen aus Berichten über die Verordnung BGBl. II 381/2026 (SNE-T-V 2027), nicht aus dem Gesetzestext selbst. Maßgeblich ist deine Netzrechnung. Für 2028 rechnet die App mit dem 1. Jänner und, wo der Preis offen ist, mit angenommenen 2,50 €/kW. Beides lässt sich in den Einstellungen ändern.
+
+## Was ins Internet geht
+
+- Börsenpreise: energy-charts.info, ersatzweise aWATTar. Gesendet wird nur das Datum.
+- Sonnenprognose: Open-Meteo. Gesendet werden Dachdaten und der auf etwa 1 km gerundete Standort.
+- Meldungen: ntfy.sh oder dein eigener ntfy-Server. Wer das Thema kennt, kann mitlesen.
+
+Messwerte und Einstellungen bleiben im Ordner `daten/`. Er ist vom Hochladen ins Repository ausgenommen.
+
+## Tests
+
+```
+python3 -m unittest discover -s tests -t .
+```
