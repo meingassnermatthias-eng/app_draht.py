@@ -307,7 +307,9 @@ class HandyTest(unittest.TestCase):
         self.assertEqual(wacht[-1], True)
         self.assertEqual(frage("/api/testmeldung", b"{}", Cookie=keks, **{"X-Stromwaechter": "1"})[0], 200)
         self.assertEqual(gemeldet[-1][0], "Stromwächter")
+        wacht.clear()
         handy.hintergrund()
+        self.assertEqual(wacht, [True], "der Wecker holt eine verweigerte Überwachung nach")
 
 
 class QuellenTest(unittest.TestCase):

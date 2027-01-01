@@ -44,6 +44,9 @@ def starte(ordner, bruecke):
 def hintergrund():
     """Vom Wecker zu jeder Viertelstunde: Daten auffrischen und fällige Meldungen schicken."""
     if _dienst:
+        # Android erlaubt den Start der Zählerüberwachung nicht immer, kurz nach einem
+        # genauen Wecker aber schon. Läuft sie bereits, passiert nichts.
+        _dienst.nach_aenderung(_dienst.e)
         _dienst.hole_daten()
         _dienst.pruefe_meldungen()
 
