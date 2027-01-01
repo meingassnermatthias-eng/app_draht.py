@@ -23,7 +23,7 @@ class Wattpilot:
                       "nrg": [232, 231, 233, 1] + [0] * 12, "modelStatus": 15, "fup": True, "err": 0,
                       "wak": "WLAN-Passwort", "cak": "Cloud-Schluessel", **werte}
         self.befehle, self.verbindungen, self.schloss = [], [], threading.Lock()
-        self.anmeldungen = 0
+        self.anmeldungen, self.stumm = 0, False
         nachbau = self
 
         class H(socketserver.BaseRequestHandler):
@@ -111,6 +111,8 @@ class Wattpilot:
             art, inhalt = self._lies(s)
             if art == 8:
                 return
+            if self.stumm:
+                continue
             if art == 9:
                 with self.schloss:
                     s.sendall(bytes([138, len(inhalt)]) + inhalt)

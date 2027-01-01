@@ -127,6 +127,18 @@ class WattpilotTest(unittest.TestCase):
         self.assertEqual(self.d.schalte_wallbox({"zwang": 0})["stand"]["zwang"], 0)
         self.assertGreaterEqual(self.g.anmeldungen, 3)
 
+    def test_stille_verbindung_bleibt_bestehen(self):
+        self.abgleich()
+        self.d.wallbox.STILL, self.d.wallbox.TOT = 0.3, 0.9
+        n = self.g.anmeldungen
+        ende = time.monotonic() + 2.5
+        while time.monotonic() < ende:
+            self.assertIsNotNone(self.d.wallbox.stand())
+            time.sleep(0.05)
+        self.assertEqual(self.g.anmeldungen, n, "nicht neu verbinden, nur weil sich nichts ändert")
+        self.g.stumm = True  # Gerät antwortet nicht mehr
+        warte(lambda: self.d.wallbox.stand() is None)
+
     def test_ausgeschaltet_passiert_nichts(self):
         self.assertFalse(self.d.e["wallbox"]["automatik"], "ab Werk aus")
         self.g.aendere(car=4)

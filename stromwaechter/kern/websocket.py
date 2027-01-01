@@ -50,6 +50,7 @@ class WebSocket:
         if not daten:
             raise ConnectionError("Verbindung beendet")
         self._puffer += daten
+        self.gehoert = time.monotonic()  # auch ein Pong ist ein Lebenszeichen
         return True
 
     def _rahmen(self):

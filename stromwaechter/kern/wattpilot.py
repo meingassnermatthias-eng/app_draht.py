@@ -160,6 +160,7 @@ class Wallbox:
     """Hält die Verbindung, solange sie jemand braucht, und führt Befehle nacheinander aus."""
 
     NACHLAUF = 45  # Sekunden ohne Nachfrage, dann wird getrennt
+    STILL, TOT = 20, 40  # Sekunden ohne Lebenszeichen: anklopfen, aufgeben
 
     def __init__(self, zugang):
         self.zugang = zugang  # liefert die Einstellungen der Wallbox
@@ -232,18 +233,18 @@ class Wallbox:
             if z["seriennr"] and str(v.hallo["serial"]) != z["seriennr"]:
                 raise ValueError("unter dieser Adresse ist jetzt ein anderer Wattpilot")
             v.anmelden(z["schluessel"])
-            zuletzt = time.monotonic()
-            self._stand, self.fehler = (zuletzt, uebersicht(v.werte)), None
+            self.fehler, ping = None, 0
             try:
                 while self._noetig() and self.zugang()["schluessel"] == z["schluessel"]:
+                    self._stand = (v.ws.gehoert, uebersicht(v.werte))
                     self._erledige(v)
-                    if v.empfange(0.3):
-                        zuletzt = time.monotonic()
-                        self._stand = (zuletzt, uebersicht(v.werte))
-                    elif time.monotonic() - zuletzt > 40:  # WLAN weg? Tote Verbindungen melden sich nicht
+                    v.empfange(0.3)
+                    jetzt = time.monotonic()
+                    if jetzt - v.ws.gehoert > self.TOT:  # WLAN weg? Tote Verbindungen melden sich nicht
                         raise TimeoutError
-                    elif time.monotonic() - zuletzt > 20:
+                    if jetzt - max(v.ws.gehoert, ping) > self.STILL:
                         v.ws.ping()
+                        ping = jetzt
             finally:
                 self._stand = None
 
