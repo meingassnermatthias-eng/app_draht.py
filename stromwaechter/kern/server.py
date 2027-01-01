@@ -8,7 +8,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
-from . import einstellungen, quellen, suche, zaehler
+from . import einstellungen, quellen, suche, wattpilot, zaehler
 
 DATEIEN = {"/": ("index.html", "text/html; charset=utf-8"),
            "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -62,6 +62,11 @@ def macht_handler(dienst, ist_demo=False, ist_handy=False, schluessel=None):
                 self.antworte(200, pkgutil.get_data("web", name), typ)
             elif pfad == "/api/status":
                 self.antworte(200, dienst.status() | {"demo": ist_demo, "handy": ist_handy})
+            elif pfad == "/api/anlage":
+                try:
+                    self.antworte(200, dienst.anlage())
+                except Exception as ex:
+                    self.antworte(502, {"fehler": f"Keine Werte vom Wechselrichter ({quellen.grund(ex)})"})
             else:
                 self.antworte(404, {"fehler": "Nicht gefunden"})
 
@@ -112,6 +117,15 @@ def macht_handler(dienst, ist_demo=False, ist_handy=False, schluessel=None):
                     raise ValueError(f"Keine Werte erhalten ({quellen.grund(ex)})") from ex
             if self.path == "/api/zaehlersuche":
                 return {"funde": suche.suche(dienst.eigene_adresse())}
+            if self.path == "/api/wallboxsuche":
+                return {"funde": suche.suche(dienst.eigene_adresse(), wattpilot.pruefe)}
+            if self.path == "/api/wallbox/verbinden":
+                d = json.loads(koerper)
+                return dienst.verbinde_wallbox(str(d["adresse"]), str(d.get("passwort") or ""), str(d.get("seriennr") or ""))
+            if self.path == "/api/wallbox/trennen":
+                return dienst.trenne_wallbox()
+            if self.path == "/api/wallbox":
+                return dienst.schalte_wallbox(json.loads(koerper))
             if self.path == "/api/testmeldung":
                 if not ist_handy and not dienst.e["melden"]["thema"]:
                     raise ValueError("Bitte zuerst ein Thema eintragen und speichern.")

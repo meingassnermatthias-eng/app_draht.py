@@ -4,6 +4,7 @@ import io
 import re
 from datetime import datetime
 
+from .fronius import aus_site
 from .quellen import hole_json
 from .zeit import VIERTEL, WIEN, viertel_start
 
@@ -26,7 +27,7 @@ def wert(daten, pfad):
 
 
 def lies_live(z):
-    """-> {"netz_w": + Bezug / − Einspeisung, "pv_w": W oder None}"""
+    """-> {"netz_w": + Bezug / − Einspeisung, "pv_w": W oder None}, bei Fronius auch Ertrag, Akku usw."""
     z = {"token": "", "kopfzeile": "", "tls_pruefen": True, "pfad_bezug": "", "pfad_lieferung": "", "pfad_pv": "", **z}
     v = VORLAGEN[z["art"]]
     kopf = {}
@@ -46,7 +47,8 @@ def lies_live(z):
         netz -= wert(roh, lieferung) or 0.0
     pv = z["pfad_pv"] or v.get("pv")
     # Nachts meldet Fronius für die PV-Leistung null.
-    return {"netz_w": netz, "pv_w": (wert(roh, pv) or 0.0) if pv else None}
+    mehr = aus_site(roh["Body"]["Data"]["Site"]) if z["art"] == "fronius" else {}
+    return {"netz_w": netz, "pv_w": (wert(roh, pv) or 0.0) if pv else None, **mehr}
 
 
 class Viertelstunde:

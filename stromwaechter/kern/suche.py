@@ -1,4 +1,4 @@
-"""Findet einen Fronius-Wechselrichter oder -Datenlogger im eigenen WLAN."""
+"""Findet Fronius-Wechselrichter, Datenlogger und Wattpilot im eigenen WLAN."""
 import ipaddress
 import socket
 from concurrent.futures import ThreadPoolExecutor
@@ -16,11 +16,7 @@ def eigene_adresse():
             return ""
 
 
-def _pruefe(ip, port):
-    try:
-        socket.create_connection((ip, port), timeout=1.5).close()
-    except OSError:
-        return None
+def fronius(ip, port):
     adresse = f"http://{ip}" + ("" if port == 80 else f":{port}")
     try:
         antwort = quellen.hole_json(adresse + "/solar_api/GetAPIVersion.cgi", timeout=6, direkt=True)
@@ -36,8 +32,11 @@ def _pruefe(ip, port):
     return fund
 
 
-def suche(eigene, port=80):
-    """Fragt jede Adresse im selben /24-Netz. Geräte mit Smart Meter zuerst."""
+def suche(eigene, pruefe=fronius, port=80):
+    """Fragt jede Adresse im selben /24-Netz. Geräte mit Smart Meter zuerst.
+
+    pruefe(ip, port) erkennt das gesuchte Gerät und liefert den Fund oder None.
+    """
     try:
         ip = ipaddress.IPv4Address(eigene)
     except ValueError:
@@ -45,6 +44,14 @@ def suche(eigene, port=80):
     if not ip.is_private:
         raise ValueError("Das ist kein Heimnetz. Bitte zu Hause mit dem WLAN verbinden.")
     adressen = [str(a) for a in ipaddress.ip_network(f"{ip}/24", strict=False).hosts() if a != ip]
+
+    def frage(a):
+        try:
+            socket.create_connection((a, port), timeout=1.5).close()
+        except OSError:
+            return None
+        return pruefe(a, port)
+
     with ThreadPoolExecutor(64) as pool:
-        funde = [f for f in pool.map(lambda a: _pruefe(a, port), adressen) if f]
-    return sorted(funde, key=lambda f: f["netz_w"] is None)
+        funde = [f for f in pool.map(frage, adressen) if f]
+    return sorted(funde, key=lambda f: f.get("netz_w", 0) is None)

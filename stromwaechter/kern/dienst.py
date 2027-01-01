@@ -8,8 +8,8 @@ import threading
 import time
 import urllib.request
 
-from . import planer, quellen, suche, zaehler
-from .einstellungen import fuer_browser
+from . import fronius, planer, quellen, suche, wattpilot, zaehler
+from .einstellungen import VORGABE, fuer_browser, pruefe
 from .tarif import NETZBEREICHE, Tarif, snap_aktiv, winap_aktiv
 from .zeit import (DT, VIERTEL, im_fenster, lokal, minuten, monat, naechste_uhrzeit, tag, tagesanfang,
                    tagesminute, uhr, viertel_start)
@@ -28,6 +28,8 @@ def euro(ct):
 def zahl(x, stellen=1):
     return f"{x:.{stellen}f}".replace(".", ",")
 
+LEERLAUF = {"an": False, "plan": None, "vorher": None, "hand": False}
+
 
 class Dienst:
     def __init__(self, ablage, speicher, uhr_fn=time.time, senden=None, nativ=False):
@@ -40,6 +42,9 @@ class Dienst:
         self.nach_aenderung = lambda e: None
         self.eigene_adresse = suche.eigene_adresse  # Am Handy weiß Android besser, was das WLAN ist
         self.schloss, self.meldeschloss = threading.RLock(), threading.Lock()
+        self.wallbox = wattpilot.Wallbox(lambda: self.e["wallbox"])
+        self.ladeschloss, self._gesteuert = threading.Lock(), None
+        self._verlauf = (0, [])
         self._plan = (0, None)
         self._naechster_preisversuch = self._naechster_wetterversuch = 0
         self.stopp = threading.Event()
@@ -53,6 +58,11 @@ class Dienst:
             if e["preisraster"] != self.e["preisraster"]:
                 self.sp.preise_loeschen()
                 self._naechster_preisversuch = 0
+            if e["auto"] != self.e["auto"] or e["wallbox"] != self.e["wallbox"]:
+                self._gesteuert = None  # gleich neu entscheiden, nicht erst zur nächsten Viertelstunde
+                laden = self._laden()
+                if laden["plan"]:
+                    self.sp.merke("laden", laden | {"plan": None}, self.jetzt())
             pv_neu = any(e[k] != self.e[k] for k in ("pv_flaechen", "breite", "laenge", "pv_wr_kw",
                                                      "pv_wirkungsgrad"))
             self.ablage.speichern(e)
@@ -105,6 +115,9 @@ class Dienst:
             self.live = None
             return
         jetzt = self.jetzt()
+        box = self.wallbox.stand() if e["wallbox"]["art"] != "aus" else None
+        if box:
+            w["auto_w"] = box["kw"] * 1000  # im selben Moment gemessen, sonst passt die Summe nicht
         with self.schloss:
             self.fehler.pop("zaehler", None)
             self.live = {"ts": jetzt, **w}
@@ -147,7 +160,8 @@ class Dienst:
         with self.schloss:
             jetzt = self.jetzt()
             stand, p = self._plan
-            if p is None or jetzt - stand > 60 or viertel_start(jetzt) != viertel_start(stand):
+            if (p is None or jetzt - stand > 60 or viertel_start(jetzt) != viertel_start(stand)
+                    or p["auto"] and abs(p["auto"]["geladen_kwh"] - self._geladen()) > 0.1):
                 p = self._berechne(jetzt)
                 self._plan = (jetzt, p)
             return p
@@ -247,12 +261,23 @@ class Dienst:
             return "guenstig"
         return "teuer" if lage > 0.9 or unter >= 0.7 and lage > 0.5 else "mittel"
 
+    def _geladen(self):
+        """kWh seit dem Anstecken, wenn der Wattpilot gerade Auskunft gibt."""
+        w = self.wallbox.stand() if self.e["wallbox"]["art"] != "aus" else None
+        return w["kwh"] if w and w["zustand"] in ("laedt", "steckt") else 0.0
+
     def _plane_auto(self, jetzt, zukunft, spitze):
         a = self.e["auto"]
         fertig = naechste_uhrzeit(jetzt, a["fertig_bis"])
-        info = {"kwh": a["kwh"], "fertig_bis": a["fertig_bis"], "fertig_ts": fertig, "plan": None, "jetzt_ct": None}
-        if a["kwh"] <= 0:
+        geladen = self._geladen()
+        info = {"kwh": a["kwh"], "fertig_bis": a["fertig_bis"], "fertig_ts": fertig, "plan": None, "jetzt_ct": None,
+                "geladen_kwh": geladen}
+        kwh = a["kwh"] - geladen
+        if kwh <= 0.1:
             return info
+        laufend = self._laden()["plan"]
+        if laufend and laufend["ende"] > jetzt:  # Begonnene Ladung nicht jede Minute neu verplanen
+            return info | {"plan": laufend}
 
         def daheim(s):
             return not (a["weg_von"] and a["weg_bis"] and lokal(s.start).weekday() < 5
@@ -261,12 +286,12 @@ class Dienst:
         frei = [s for s in zukunft if s.start + VIERTEL <= fertig and daheim(s)]
         stufen = planer.ladestufen(a["phasen"], a["ampere_max"])
         plane = planer.plane_auto_flexibel if a["lade_art"] == "flexibel" else planer.plane_auto_durchgehend
-        info["plan"] = plane(frei, a["kwh"], stufen, spitze, self.e["max_bezug_kw"])
+        info["plan"] = plane(frei, kwh, stufen, spitze, self.e["max_bezug_kw"])
         # Vergleich: sofort mit voller Leistung laden
         kw = stufen[-1][1]
-        n = math.ceil(a["kwh"] / (kw * DT))
+        n = math.ceil(kwh / (kw * DT))
         if len(zukunft) >= n:
-            profil = [kw] * (n - 1) + [(a["kwh"] - (n - 1) * kw * DT) / DT]
+            profil = [kw] * (n - 1) + [(kwh - (n - 1) * kw * DT) / DT]
             info["jetzt_ct"] = planer._bewerte(list(zip(zukunft[:n], profil)), spitze)
         return info
 
@@ -283,7 +308,162 @@ class Dienst:
                 "lp_aktiv": t.lp_aktiv(jetzt), "lp_eur_kw": t.lp1, "lp_ueber10_eur_kw": t.lp2,
                 "lp_geschaetzt": t.lp_geschaetzt}
 
+    # --- Wattpilot --------------------------------------------------------------
+    def _laden(self):
+        """Was die App am Wattpilot geschaltet hat.
+
+        an = nach Plan eingeschaltet, plan = begonnener Plan, vorher = Ladestrom davor,
+        hand = „Laden“ oder „Pause“ gedrückt, gilt bis zum Abstecken.
+        """
+        return LEERLAUF | (self.sp.merker("laden")[1] or {})
+
+    def steuere_wallbox(self):
+        """Schaltet den Wattpilot nach Plan ein und danach zurück auf „selbst entscheiden“.
+
+        Die App schaltet nur ein, sie sperrt nie. Ist das Handy unterwegs, lädt der
+        Wattpilot einfach so, wie er eingestellt ist.
+        """
+        w, jetzt = self.e["wallbox"], self.jetzt()
+        st = self._laden()
+        if w["art"] == "aus" or not (w["automatik"] or st["an"] or st["hand"]):
+            return
+        if not self.ladeschloss.acquire(blocking=False):
+            return
+        try:
+            if self._gesteuert == viertel_start(jetzt) and not self.wallbox.verbunden():
+                return
+            if self.nativ and not self.eigene_adresse():
+                return  # nicht im WLAN
+            self._steuere(w, jetzt)
+            self._gesteuert = viertel_start(jetzt)
+            self.fehler.pop("wallbox", None)
+        except Exception as ex:
+            self.fehler["wallbox"] = f"Wattpilot nicht erreichbar ({quellen.grund(ex)})"
+            log.warning("%s [%r]", self.fehler["wallbox"], ex)
+        finally:
+            self.ladeschloss.release()
+
+    def _steuere(self, w, jetzt):
+        box = self.wallbox.stand() or self.wallbox.befehl()
+        a, st = self.e["auto"], self._laden()
+        alt = dict(st)
+        if st["plan"] and st["plan"]["ende"] <= jetzt:
+            st["plan"] = None
+        steckt = box["zustand"] in ("laedt", "steckt")
+        if st["hand"] and not steckt:
+            if box["zwang"] != wattpilot.NEUTRAL:
+                box = self.wallbox.befehl(("frc", wattpilot.NEUTRAL))
+            st["hand"] = False
+        # „Pause“ und „Laden“ von Hand gehen vor, auch wenn jemand das am Gerät eingestellt hat.
+        von_hand = box["zwang"] == wattpilot.AUS or box["zwang"] == wattpilot.AN and not st["an"]
+        kw = None
+        if w["automatik"] and a["aktiv"] and steckt and a["kwh"] - box["kwh"] > 0.1:
+            auto = self.plan()["auto"]
+            plan = auto and auto["plan"]
+            if plan and plan["start"] <= jetzt:
+                st["plan"] = plan
+                kw = dict(map(tuple, plan["belegung"])).get(viertel_start(jetzt))
+        if kw and not von_hand:
+            ampere = st["plan"].get("ampere") or min(a["ampere_max"], max(6, math.ceil(kw / (0.23 * a["phasen"]) - 0.01)))
+            ampere = min(ampere, box["ampere_max"] or ampere)
+            befehle = [("amp", ampere)] if ampere != box["ampere"] else []
+            if not st["an"] or box["zwang"] != wattpilot.AN:
+                befehle.append(("frc", wattpilot.AN))
+            if not st["an"]:
+                st |= {"an": True, "vorher": box["ampere"]}
+            self.sp.merke("laden", st, jetzt)  # vorher merken: lieber einmal zu viel zurückschalten
+            if befehle:
+                self.wallbox.befehl(*befehle)
+            self.wallbox.gebraucht()  # verbunden bleiben, damit das Ende auf die halbe Minute stimmt
+            m = self.e["melden"]
+            if not alt["an"] and m["auto"] and not im_fenster(jetzt, m["ruhe_von"], m["ruhe_bis"]):
+                self.melde(f"auto:{tag(naechste_uhrzeit(jetzt, a['fertig_bis']))}", "Auto lädt jetzt",
+                           "Automatisch gestartet: " + self._auto_text({"plan": st["plan"], "jetzt_ct": None}), 3, "car")
+            return
+        if st["an"]:
+            befehle = [("frc", wattpilot.NEUTRAL)] if box["zwang"] == wattpilot.AN else []
+            if st["vorher"] and st["vorher"] != box["ampere"]:
+                befehle.append(("amp", st["vorher"]))
+            if befehle:
+                self.wallbox.befehl(*befehle)
+            st |= {"an": False, "vorher": None}
+        if a["kwh"] - box["kwh"] <= 0.1 or not steckt:
+            st["plan"] = None
+        if st != alt:
+            self.sp.merke("laden", st, jetzt)
+            self._plan = (0, None)
+
+    def verbinde_wallbox(self, adresse, passwort, seriennr=""):
+        w = self.e["wallbox"]
+        try:
+            if not passwort and w["schluessel"] and seriennr == w["seriennr"]:
+                neu = {"adresse": adresse}  # nur umgezogen, der Schlüssel gilt weiter
+            elif not passwort:
+                raise wattpilot.FalschesPasswort("Bitte das Passwort des Wattpilot eingeben")
+            else:
+                neu = wattpilot.verbinde(adresse, passwort)
+        except wattpilot.FalschesPasswort:
+            raise
+        except Exception as ex:
+            raise ValueError(f"Keine Verbindung zum Wattpilot ({quellen.grund(ex)})") from ex
+        self.uebernehme(pruefe({"wallbox": neu}, self.e))
+        self.wallbox.gebraucht(sofort=True)
+        return {"ok": True}
+
+    def trenne_wallbox(self):
+        """Vergisst den Wattpilot. Lädt die App gerade, gibt sie ihn vorher frei."""
+        self.uebernehme(pruefe({"wallbox": {"automatik": False}}, self.e))
+        self.steuere_wallbox()
+        if self._laden()["an"]:
+            raise ValueError("Die App lädt gerade das Auto und erreicht den Wattpilot nicht. Bitte zu Hause im WLAN noch einmal versuchen.")
+        self.uebernehme(pruefe({"wallbox": VORGABE["wallbox"]}, self.e))
+        return {"ok": True}
+
+    def schalte_wallbox(self, was):
+        """was: {"zwang": 0–2} und/oder {"modus": 3–5} und/oder {"ampere": 6–32}"""
+        namen = {"zwang": "frc", "modus": "lmo", "ampere": "amp"}
+        befehle = [(feld, was[k]) for k, feld in namen.items() if k in was]
+        if not befehle or any(type(v) is not int or v not in wattpilot.SCHREIBBAR[f] for f, v in befehle):
+            raise ValueError("Dieser Wert ist beim Wattpilot nicht möglich")
+        with self.ladeschloss:
+            st = self._laden()
+            if was.get("zwang") == wattpilot.NEUTRAL and st["an"]:
+                befehle = [b for b in befehle if b[0] != "frc"]  # lädt schon automatisch
+            elif "zwang" in was and st["vorher"] and "ampere" not in was:
+                befehle.append(("amp", st["vorher"]))
+            try:
+                stand = self.wallbox.befehl(*befehle)
+            except ValueError:
+                raise
+            except Exception as ex:
+                raise ValueError(f"Wattpilot nicht erreichbar ({quellen.grund(ex)})") from ex
+            if was.get("zwang", wattpilot.NEUTRAL) != wattpilot.NEUTRAL:
+                self.sp.merke("laden", LEERLAUF | {"hand": True}, self.jetzt())
+                self._plan = (0, None)
+            elif "zwang" in was:
+                self.sp.merke("laden", st | {"hand": False}, self.jetzt())
+        if was.get("zwang") == wattpilot.NEUTRAL:
+            self._gesteuert = None
+            self.steuere_wallbox()
+        return {"stand": self.wallbox.stand() or stand}
+
+    def anlage(self):
+        if self.e["zaehler"]["art"] != "fronius":
+            return {"wechselrichter": [], "zaehler": None, "verlauf": []}
+        adresse, jetzt = self.e["zaehler"]["adresse"], self.jetzt()
+        if jetzt - self._verlauf[0] > 300 or tag(jetzt) != tag(self._verlauf[0]):  # langsame Abfrage
+            self._verlauf = jetzt, fronius.tagesverlauf(adresse, jetzt)
+        return fronius.details(adresse) | {"verlauf": self._verlauf[1]}
+
+    def _wallbox_status(self):
+        w = self.e["wallbox"]
+        if w["art"] == "aus":
+            return None
+        self.wallbox.gebraucht()  # solange die Oberfläche offen ist, kommen Werte laufend
+        return {"stand": self.wallbox.stand(), "fehler": self.wallbox.fehler, "app_laedt": self._laden()["an"]}
+
     def status(self):
+        box = self._wallbox_status()
         p = self.plan()
         jetzt = self.jetzt()
         with self.schloss:
@@ -292,7 +472,7 @@ class Dienst:
                 live = dict(self.live, prognose=self.viertel.prognose(jetzt))
         oeffentlich = {k: v for k, v in p.items() if k != "jetzt_daten"}
         oeffentlich["jetzt"] = self._jetzt(*p["jetzt_daten"], live)
-        return {"jetzt_ts": jetzt, "plan": oeffentlich, "live": live,
+        return {"jetzt_ts": jetzt, "plan": oeffentlich, "live": live, "wallbox": box,
                 "fehler": dict(self.fehler), "preisquelle": self.preisquelle,
                 "einstellungen": fuer_browser(self.e),
                 "netzbereiche": {k: {"name": v["name"], "ap": v.get("ap"), "stand": v["stand"], "lp_ab": v["lp_ab"]}
@@ -418,12 +598,27 @@ class Dienst:
         if not m["auto"] or not a or not a["plan"]:
             return
         plan, schluessel = a["plan"], f"auto:{tag(a['fertig_ts'])}"
+        if self.e["wallbox"]["automatik"] and self.e["wallbox"]["art"] != "aus":
+            self._erinnere_anstecken(jetzt, m, plan)
+            return
         if plan["start"] == viertel_start(jetzt):
             self.melde(schluessel, "Jetzt Auto laden", self._auto_text(a), 3, "car")
         elif (im_fenster(plan["start"], m["ruhe_von"], m["ruhe_bis"]) and tagesminute(jetzt) >= minuten(m["abend"])
               and plan["start"] - jetzt < 12 * 3600):
             self.melde(schluessel, "Auto heute Nacht laden",
                        "Jetzt anstecken und Timer stellen: " + self._auto_text(a), 3, "car")
+
+    def _erinnere_anstecken(self, jetzt, m, plan):
+        """Den Start übernimmt die App, aber anstecken muss man selbst."""
+        box = self.wallbox.stand()
+        if not box or tagesminute(jetzt) < minuten(m["abend"]) or plan["start"] - jetzt > 12 * 3600:
+            return
+        if box["zustand"] == "leer":
+            self.melde(f"anstecken:{tag(jetzt)}", "Auto noch anstecken",
+                       f"Die App startet das Laden um {uhr(plan['start'])}.", 3, "car")
+        elif box["zwang"] == wattpilot.AUS:
+            self.melde(f"anstecken:{tag(jetzt)}", "Wattpilot steht auf Pause",
+                       "Das Auto wird so nicht geladen. In der App auf „Automatisch“ stellen.", 3, "car")
 
     def _melde_ueberschuss(self, jetzt):
         m = self.e["melden"]
@@ -449,6 +644,7 @@ class Dienst:
         def haupt_schleife():
             while not self.stopp.is_set():
                 try:
+                    self.steuere_wallbox()
                     self.hole_daten()
                     self.pruefe_meldungen()
                     self.sp.aufraeumen(self.jetzt())
@@ -456,5 +652,6 @@ class Dienst:
                     log.exception("Fehler im Hintergrunddienst")
                 self.stopp.wait(30)
 
+        self.wallbox.starte()
         for f in (zaehler_schleife, haupt_schleife):
             threading.Thread(target=f, daemon=True).start()

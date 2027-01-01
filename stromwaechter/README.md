@@ -7,10 +7,12 @@ Sagt dir, wann Strom günstig ist, wann du Auto und Waschmaschine am besten eins
 - **Beste Zeiten** für Waschmaschine, Geschirrspüler, Trockner usw., heute und morgen, mit Kosten in Euro.
 - **Auto laden**: kWh und Uhrzeit eingeben, die App nennt Startzeit und Ampere.
 - **PV zuerst**: Die Sonnenprognose für dein Dach wird eingerechnet. Eigener Strom kostet nur die entgangene Einspeisung.
+- **Wattpilot**: zeigt, was das Auto gerade lädt, schaltet „Laden“ und „Pause“ und startet auf Wunsch zur günstigsten Zeit selbst.
+- **Anlage**: Leistung, Ertrag, Autarkie, Eigenverbrauch, Phasen und Zählerstände vom Fronius.
 - **Spitzenwarnung**: Läuft eine Viertelstunde auf eine neue Höchstspitze zu, kommt eine Meldung, solange du noch reagieren kannst.
 - **Meldungen aufs Handy**: in der Android-App direkt, in der PC-Version über die kostenlose App [ntfy](https://ntfy.sh).
 
-Die App schaltet nichts selbst ein. Sie gibt nur Bescheid.
+Selbst schaltet die App nur den Wattpilot, und auch das erst, wenn du „Zur günstigsten Zeit laden“ einschaltest. Bei allem anderen gibt sie nur Bescheid.
 
 ## Android-App (APK)
 
@@ -45,7 +47,7 @@ python3 app.py            # echter Betrieb
 
 Dann am Handy im WLAN `http://<Adresse des Rechners>:8088` öffnen und über „Zum Startbildschirm“ als App ablegen.
 
-**Nur im Heimnetz betreiben.** Die Oberfläche hat kein Passwort, also keinen Port im Router freigeben. Von unterwegs geht es über ein VPN, die Meldungen kommen auch ohne.
+**Nur im Heimnetz betreiben.** Die Oberfläche hat kein Passwort, und wer sie öffnet, kann auch den Wattpilot schalten. Also keinen Port im Router freigeben. Von unterwegs geht es über ein VPN, die Meldungen kommen auch ohne.
 
 ### Automatisch starten (Raspberry Pi)
 
@@ -88,6 +90,19 @@ Danach `sudo systemctl enable --now stromwaechter`.
 | anderes | jede Adresse im Heimnetz, die JSON liefert; Ebenen im Pfad mit `/` trennen | live |
 
 Nach dem Eintragen auf „Zähler testen“ drücken und mit der Anzeige am Zähler vergleichen: Bezug muss positiv sein.
+
+## Fronius Wattpilot
+
+Einstellungen → Auto und Wattpilot → „Wattpilot im WLAN suchen“, dann das Passwort aus der Wattpilot-App eingeben. Die App merkt sich nicht das Passwort, sondern nur den daraus gerechneten Schlüssel.
+
+Mit „Zur günstigsten Zeit laden“ schaltet die App den Wattpilot zu den geplanten Zeiten ein, stellt den Ladestrom ein und gibt ihn danach wieder frei. Gezählt wird, was seit dem Anstecken geladen wurde.
+
+- Am Wattpilot sollte „Eco“ eingestellt sein. Auf „Standard“ lädt er sofort nach dem Anstecken.
+- Die App sperrt das Laden nie von sich aus. Ist das Handy zur Ladezeit nicht im WLAN, lädt der Wattpilot so, wie er eingestellt ist. Verlässt es das WLAN während einer Ladung, lädt das Auto weiter, bis es voll ist oder die App den Wattpilot wieder erreicht.
+- „Laden“ und „Pause“ von Hand gehen vor und gelten bis zum Abstecken.
+- Ist im Wattpilot selbst schon ein Stromtarif oder „Next Trip“ eingestellt, sollte nur eines von beiden steuern.
+
+Fronius veröffentlicht diese Schnittstelle nicht. Nach einem Update des Wattpilot kann es sein, dass die App angepasst werden muss. Die Bedeutung der Felder stammt aus den freien Projekten [joscha82/wattpilot](https://github.com/joscha82/wattpilot) (MIT) und [ruaan-deysel/wattpilot-api](https://github.com/ruaan-deysel/wattpilot-api) (Apache 2.0).
 
 ## Die neuen Netzentgelte
 

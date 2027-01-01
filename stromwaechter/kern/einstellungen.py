@@ -55,6 +55,8 @@ VORGABE = {
     # Smart Meter / Wechselrichter im Heimnetz
     "zaehler": {"art": "aus", "adresse": "", "kopfzeile": "", "token": "", "tls_pruefen": True,
                 "pfad_bezug": "", "pfad_lieferung": "", "pfad_pv": "", "intervall_s": 10, "hintergrund": False},
+    # Wallbox. Statt des Passworts liegt hier nur der daraus gerechnete Schlüssel.
+    "wallbox": {"art": "aus", "adresse": "", "seriennr": "", "name": "", "schluessel": "", "automatik": False},
     # Meldungen
     "melden": {"server": "https://ntfy.sh", "thema": "", "ruhe_von": "22:00", "ruhe_bis": "06:30",
                "abend": "20:30", "tagesvorschau": True, "auto": True, "spitze": True,
@@ -112,7 +114,7 @@ def pruefe(neu, alt=None):
                 if not isinstance(v, dict):
                     raise Ungueltig(f"{k}: falsches Format.")
                 for uk, uv in v.items():
-                    if uk in VORGABE[k] and not (uk in ("token", "thema") and uv == GEHEIM):
+                    if uk in VORGABE[k] and not (uk in ("token", "thema", "schluessel") and uv == GEHEIM):
                         e[k][uk] = uv
             else:
                 e[k] = v
@@ -189,6 +191,14 @@ def pruefe(neu, alt=None):
         if "\n" in z[k] or "\r" in z[k]:
             raise Ungueltig("Zähler: keine Zeilenumbrüche erlaubt.")
 
+    w = e["wallbox"]
+    _wahl("Wallbox", w["art"], ("aus", "wattpilot"))
+    w["automatik"] = bool(w["automatik"])
+    for k in ("adresse", "seriennr", "name", "schluessel"):
+        w[k] = str(w[k]).strip()[:200]
+    if w["art"] != "aus":
+        w["adresse"] = _url("Wallbox-Adresse", w["adresse"])
+
     m = e["melden"]
     m["server"] = _url("ntfy-Server", str(m["server"]).strip())
     m["thema"] = str(m["thema"]).strip()
@@ -204,10 +214,11 @@ def pruefe(neu, alt=None):
 
 
 def fuer_browser(e):
-    """Token nie an den Browser zurückgeben."""
+    """Token und Schlüssel nie an den Browser zurückgeben."""
     o = copy.deepcopy(e)
-    if o["zaehler"]["token"]:
-        o["zaehler"]["token"] = GEHEIM
+    for teil, k in (("zaehler", "token"), ("wallbox", "schluessel")):
+        if o[teil][k]:
+            o[teil][k] = GEHEIM
     return o
 
 

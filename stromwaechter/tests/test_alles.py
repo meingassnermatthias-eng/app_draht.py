@@ -401,7 +401,7 @@ class SucheTest(unittest.TestCase):
         port = self.geraet("127.0.0.20", 0, {})                                  # irgendein Router
         self.geraet("127.0.0.30", port, self.fronius(P_Grid=None, P_PV=None))    # ohne Smart Meter
         self.geraet("127.0.0.77", port, self.fronius(P_Grid=-3100.5, P_PV=4200))
-        funde = suche.suche("127.0.0.1", port)
+        funde = suche.suche("127.0.0.1", port=port)
         self.assertEqual([f["adresse"] for f in funde], [f"http://127.0.0.77:{port}", f"http://127.0.0.30:{port}"])
         self.assertEqual((funde[0]["netz_w"], funde[0]["pv_w"], funde[0]["fehler"]), (-3100.5, 4200.0, None))
         self.assertIn("Smart Meter", funde[1]["fehler"])

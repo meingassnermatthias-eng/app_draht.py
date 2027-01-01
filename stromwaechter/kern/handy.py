@@ -49,6 +49,7 @@ def hintergrund():
         # Android erlaubt den Start der Zählerüberwachung nicht immer, kurz nach einem
         # genauen Wecker aber schon. Läuft sie bereits, passiert nichts.
         _dienst.nach_aenderung(_dienst.e)
+        _dienst.steuere_wallbox()  # zuerst: Android gibt im Ruhezustand nur wenige Sekunden Netz
         _dienst.hole_daten()
         _dienst.pruefe_meldungen()
 
@@ -58,6 +59,7 @@ def beende():
     with _schloss:
         if _dienst:
             _dienst.stopp.set()
+            _dienst.wallbox.stopp.set()
             _server.shutdown()
             _server.server_close()
         _dienst = _server = _adresse = None
